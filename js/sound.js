@@ -31,6 +31,38 @@ const Sound = (() => {
   }
   document.addEventListener("pointerdown", unlock, { passive: true });
 
+  // Everything plays through one bus: a compressor so layered effects don't
+  // clip, and a short synthetic reverb so they sit in a space instead of
+  // sounding like bare beeps.
+  let bus = null, wet = null, white = null;
+  function out() {
+    const c = ctx;
+    if (bus && bus.context === c) return bus;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.003; comp.release.value = 0.2;
+    comp.connect(c.destination);
+    bus = c.createGain();
+    bus.connect(comp);
+    // reverb: decaying noise as the impulse response
+    const len = Math.floor(c.sampleRate * 1.4), ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+    }
+    const conv = c.createConvolver();
+    conv.buffer = ir;
+    wet = c.createGain();
+    wet.gain.value = 0.22;
+    bus.connect(conv).connect(wet).connect(comp);
+    // two seconds of white noise, shared by every noisy sound
+    white = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const w = white.getChannelData(0);
+    for (let i = 0; i < w.length; i++) w[i] = Math.random() * 2 - 1;
+    return bus;
+  }
+
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
   function tone(freq, dur, type = "sine", vol = 0.15, when = 0, slideTo = null) {
     const c = ensure();
     if (!c) return;
@@ -42,30 +74,104 @@ const Sound = (() => {
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
     g.gain.setValueAtTime(vol, t0);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    osc.connect(g).connect(c.destination);
+    osc.connect(g).connect(out());
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   }
 
   function noise(dur, filterFreq = 1000, vol = 0.2, when = 0, q = 1) {
+    sweep({ dur, f0: filterFreq, vol, when, q, attack: 0.002 });
+  }
+
+  // filtered noise with a shaped envelope and a moving filter:
+  // f0 -> f1 (-> f2) over the sound's length
+  function sweep({ dur, f0, f1 = f0, f2 = null, q = 1, vol = 0.2, when = 0, attack = 0.03, type = "bandpass", hold = 0 }) {
     const c = ensure();
     if (!c) return;
-    const t0 = c.currentTime + when;
-    const len = Math.max(1, Math.floor(c.sampleRate * dur));
-    const buf = c.createBuffer(1, len, c.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const dest = out(), t0 = c.currentTime + when;
     const src = c.createBufferSource();
-    src.buffer = buf;
+    src.buffer = white;
+    src.loop = true;
     const f = c.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.value = filterFreq;
+    f.type = type;
     f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t0);
+    if (f2 == null) f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    else {
+      f.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.45);
+      f.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+    }
     const g = c.createGain();
-    g.gain.setValueAtTime(vol, t0);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    src.connect(f).connect(g).connect(c.destination);
-    src.start(t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+    if (hold) g.gain.setValueAtTime(vol, t0 + attack + hold);
+    g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+    src.connect(f).connect(g).connect(dest);
+    src.start(t0, Math.random() * 1.5);
+    src.stop(t0 + dur + 0.05);
+  }
+
+  // an oscillator with vibrato or growl (frequency wobble), through a lowpass
+  function voice({ type = "sawtooth", f0, f1 = f0, dur, vol = 0.1, when = 0, attack = 0.02, wobble = 0, rate = 20, cutoff = 4000 }) {
+    const c = ensure();
+    if (!c) return;
+    const dest = out(), t0 = c.currentTime + when;
+    const osc = c.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    if (wobble) {
+      const lfo = c.createOscillator(), depth = c.createGain();
+      lfo.frequency.value = rate;
+      depth.gain.value = wobble;
+      lfo.connect(depth).connect(osc.frequency);
+      lfo.start(t0); lfo.stop(t0 + dur + 0.05);
+    }
+    const lp = c.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = cutoff;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+    osc.connect(lp).connect(g).connect(dest);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.05);
+  }
+
+  // struck metal: a handful of inharmonic partials that ring and die at different rates
+  function ring(base, dur, vol, when = 0) {
+    [[1, 1], [2.76, 0.6], [5.4, 0.4], [8.93, 0.25], [13.3, 0.14]].forEach(([k, a], i) =>
+      tone(base * k * rnd(0.985, 1.015), dur / (1 + i * 0.55), i ? "sine" : "triangle", vol * a, when));
+  }
+
+  // the air parting before a swung weapon
+  function swoosh(when = 0, heavy = false) {
+    sweep({ dur: heavy ? 0.36 : 0.26, f0: heavy ? 260 : 420, f1: heavy ? 1500 : 2600, f2: heavy ? 380 : 700, q: 2.2, vol: heavy ? 0.3 : 0.24, when, attack: 0.09 });
+  }
+
+  // steel on steel (or on a shield): a hard bite, then the blade sings
+  function clash(when = 0, heavy = false) {
+    sweep({ dur: 0.07, f0: 5200, f1: 2600, q: 0.7, vol: 0.4, when, attack: 0.001, type: "highpass" });
+    ring(heavy ? rnd(420, 500) : rnd(760, 940), heavy ? 0.9 : 0.6, 0.11, when);
+    ring(heavy ? rnd(610, 700) : rnd(1150, 1400), 0.4, 0.05, when + 0.012);
+    if (heavy) { sweep({ dur: 0.2, f0: 240, f1: 120, q: 0.8, vol: 0.4, when, attack: 0.002 }); tone(90, 0.22, "sine", 0.25, when, 45); }
+  }
+
+  // random spits and pops of something burning
+  function crackle(dur, when = 0, vol = 0.12) {
+    for (let t = 0; t < dur; t += rnd(0.025, 0.09)) {
+      sweep({ dur: rnd(0.012, 0.035), f0: rnd(1800, 5200), q: 3, vol: vol * rnd(0.4, 1), when: when + t, attack: 0.001 });
+    }
+  }
+
+  // a jet of flame: a low roar under rushing air, with crackle over the top
+  function flameJet(dur, when = 0, vol = 1) {
+    sweep({ dur, f0: 180, f1: 420, f2: 160, q: 0.5, vol: 0.5 * vol, when, attack: 0.07, type: "lowpass", hold: dur * 0.55 });
+    sweep({ dur, f0: 600, f1: 1500, f2: 500, q: 0.7, vol: 0.2 * vol, when, attack: 0.05, hold: dur * 0.5 });
+    sweep({ dur: dur * 0.9, f0: 2400, f1: 4200, f2: 1800, q: 0.9, vol: 0.07 * vol, when: when + 0.03, attack: 0.08, hold: dur * 0.4 });
+    voice({ f0: 62, f1: 44, dur, vol: 0.16 * vol, when, attack: 0.08, wobble: 9, rate: 27, cutoff: 380 });
+    crackle(dur * 0.85, when + 0.08, 0.1 * vol);
   }
 
   return {
@@ -76,13 +182,57 @@ const Sound = (() => {
     },
     move()    { tone(220, 0.08, "triangle", 0.18); noise(0.05, 800, 0.08); },
     select()  { tone(330, 0.05, "triangle", 0.10); },
-    clang()   { noise(0.15, 2600, 0.25, 0, 4); tone(1300, 0.12, "square", 0.06); tone(880, 0.18, "triangle", 0.08, 0.02); },
-    thud()    { noise(0.22, 220, 0.4, 0, 0.8); tone(70, 0.25, "sine", 0.3, 0, 40); },
-    magic()   { tone(440, 0.3, "sine", 0.12, 0, 1320); tone(660, 0.25, "triangle", 0.08, 0.05, 1760); },
-    boom()    { noise(0.35, 400, 0.35, 0, 0.7); tone(120, 0.3, "sawtooth", 0.12, 0, 50); },
-    zap()     { noise(0.12, 5200, 0.3, 0, 0.6); tone(1900, 0.09, "sawtooth", 0.07, 0, 180); noise(0.4, 260, 0.22, 0.05, 0.7); },
-    fire()    { noise(0.5, 700, 0.16, 0, 0.6); tone(170, 0.4, "sawtooth", 0.05, 0, 85); },
-    death()   { tone(300, 0.35, "sawtooth", 0.1, 0, 90); noise(0.2, 600, 0.1, 0.05); },
+    clang()   { clash(); },
+    swoosh(heavy) { swoosh(0, heavy); },
+    // a weapon blow: heavy for halberds and great blades
+    clash(heavy)  { clash(0, heavy); },
+    thud()    { sweep({ dur: 0.3, f0: 260, f1: 90, q: 0.7, vol: 0.5, attack: 0.003, type: "lowpass" }); tone(72, 0.32, "sine", 0.34, 0, 36); },
+    magic()   { tone(440, 0.3, "sine", 0.1, 0, 1320); tone(660, 0.25, "triangle", 0.06, 0.05, 1760); sweep({ dur: 0.4, f0: 1500, f1: 6000, q: 4, vol: 0.05, attack: 0.15 }); },
+    boom()    { sweep({ dur: 0.7, f0: 900, f1: 90, q: 0.5, vol: 0.55, attack: 0.004, type: "lowpass" }); tone(110, 0.5, "sine", 0.3, 0, 34); sweep({ dur: 0.25, f0: 2200, f1: 500, q: 0.6, vol: 0.14, attack: 0.002 }); },
+    zap()     { noise(0.12, 5200, 0.3, 0, 0.6); tone(1900, 0.09, "sawtooth", 0.07, 0, 180); sweep({ dur: 0.5, f0: 320, f1: 110, q: 0.6, vol: 0.3, when: 0.04, attack: 0.01, type: "lowpass" }); crackle(0.25, 0.02, 0.1); },
+    fire()    { flameJet(0.6, 0, 0.7); },
+    // the wyvern draws breath: a rising reptilian growl
+    roar()    {
+      voice({ f0: 70, f1: 150, dur: 0.5, vol: 0.2, attack: 0.1, wobble: 16, rate: 31, cutoff: 900 });
+      voice({ f0: 105, f1: 228, dur: 0.5, vol: 0.09, attack: 0.1, wobble: 22, rate: 37, cutoff: 1400 });
+      sweep({ dur: 0.5, f0: 300, f1: 1100, q: 1.2, vol: 0.14, attack: 0.2 });
+    },
+    // ...and lets it go
+    dragonBreath(dur = 1.2) {
+      voice({ f0: 165, f1: 58, dur: dur * 0.8, vol: 0.2, attack: 0.03, wobble: 20, rate: 33, cutoff: 1100 });
+      flameJet(dur, 0, 1);
+    },
+    // a firebird's cry
+    screech() {
+      voice({ f0: 1500, f1: 2700, dur: 0.16, vol: 0.07, attack: 0.02, wobble: 60, rate: 38, cutoff: 6000 });
+      voice({ f0: 2700, f1: 1100, dur: 0.5, vol: 0.09, when: 0.14, attack: 0.02, wobble: 90, rate: 33, cutoff: 6000 });
+      sweep({ dur: 0.55, f0: 3200, f1: 1600, q: 2.5, vol: 0.06, when: 0.1, attack: 0.05 });
+    },
+    // a fireball bursting
+    whoomp()  { sweep({ dur: 0.8, f0: 1400, f1: 120, q: 0.5, vol: 0.55, attack: 0.012, type: "lowpass" }); tone(95, 0.55, "sine", 0.28, 0, 38); crackle(0.5, 0.05, 0.12); },
+    // Nyx's torrent: a deep unsteady hum under rushing, hissing energy
+    voidBeam(dur = 1.05) {
+      voice({ f0: 55, f1: 49, dur, vol: 0.22, attack: 0.05, wobble: 5, rate: 7, cutoff: 500 });
+      voice({ f0: 82.5, f1: 110, dur, vol: 0.1, attack: 0.05, wobble: 9, rate: 11, cutoff: 900 });
+      voice({ type: "sine", f0: 660, f1: 990, dur, vol: 0.035, attack: 0.1, wobble: 40, rate: 13 });
+      sweep({ dur, f0: 500, f1: 1300, f2: 400, q: 0.8, vol: 0.2, attack: 0.05, hold: dur * 0.6 });
+      sweep({ dur, f0: 3000, f1: 6500, f2: 2500, q: 2, vol: 0.05, attack: 0.1, hold: dur * 0.5 });
+    },
+    // dark energy gathering
+    charge(dur = 0.7) {
+      voice({ type: "sine", f0: 90, f1: 360, dur, vol: 0.12, attack: dur * 0.6, wobble: 12, rate: 17 });
+      sweep({ dur, f0: 400, f1: 3600, q: 3, vol: 0.1, attack: dur * 0.8 });
+    },
+    // great timbers: a creaking heave, then a splintering blow
+    creak()   { voice({ f0: 95, f1: 150, dur: 0.55, vol: 0.1, attack: 0.1, wobble: 30, rate: 23, cutoff: 1300 }); crackle(0.5, 0.05, 0.06); },
+    woodCrack() {
+      sweep({ dur: 0.09, f0: 3200, f1: 900, q: 0.8, vol: 0.5, attack: 0.001 });
+      crackle(0.3, 0.02, 0.2);
+      sweep({ dur: 0.6, f0: 700, f1: 80, q: 0.5, vol: 0.55, attack: 0.004, type: "lowpass" });
+      tone(64, 0.5, "sine", 0.34, 0, 30);
+    },
+    wingbeat() { sweep({ dur: 0.3, f0: 180, f1: 520, f2: 150, q: 0.9, vol: 0.2, attack: 0.1, type: "lowpass" }); },
+    death()   { tone(300, 0.35, "sawtooth", 0.08, 0, 90); noise(0.2, 600, 0.1, 0.05); },
     check()   { tone(523, 0.12, "square", 0.08); tone(494, 0.2, "square", 0.08, 0.12); },
     fanfare() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, "triangle", 0.15, i * 0.14)); },
     defeat()  { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.4, "triangle", 0.13, i * 0.16)); },

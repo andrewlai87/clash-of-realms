@@ -50,10 +50,12 @@ const Battle3D = (() => {
   async function meleeStrike(atk, def, dir, glowColor) {
     if (atk.userData.skinned) {
       const swing = clip(atk, atk.userData.attack);
+      const heavy = /^[kr]$/.test(atk.userData.type) || (atk.userData.type === "p" && atk.userData.color === "w");   // halberds and great blades
+      setTimeout(() => { if (!skipped) Sound.swoosh(heavy); }, 170);
       tw(atk.position, { x: atk.position.x + dir.x * 0.22, z: atk.position.z + dir.z * 0.22 },
          { duration: 260, easing: "inOut" });
       await pause(380);   // impact lands mid-clip
-      Sound.clang();
+      Sound.clash(heavy);
       Board3D.spawnBurst(hitPoint(def), glowColor, 16);
       Board3D.shake(0.09);
       flashHit(def);
@@ -70,7 +72,8 @@ const Battle3D = (() => {
     ].filter(Boolean));
     await pause(90);
     // lunge + swing
-    Sound.clang();
+    Sound.swoosh();
+    setTimeout(() => { if (!skipped) Sound.clash(); }, 140);
     const lx = atk.position.x + dir.x * 0.45, lz = atk.position.z + dir.z * 0.45;
     await Promise.all([
       tw(atk.position, { x: lx, z: lz }, { duration: 150, easing: "in" }),
@@ -255,7 +258,7 @@ const Battle3D = (() => {
   const VOID = [0xb36bff, 0x7a3cff, 0xe2c8ff];
   const VOIDFIRE = [0x5a22c8, 0x3d1596, 0x7436e0];      // dim enough that a dense stream stays purple, not white
   async function voidSpell(atk, def, dir, hex) {
-    Sound.magic();
+    Sound.charge(0.7);
     const y0 = atk.position.y;
     const origin = () => atk.position.clone().add(new THREE.Vector3(0, (atk.userData.height || 1.2) * 0.72, 0)).addScaledVector(dir, 0.42);
     // the orb is a knot of violet flame, not a solid thing: a soft glow fed by licking tongues
@@ -298,8 +301,7 @@ const Battle3D = (() => {
     ]);
     await pause(110);
     // the lance: a torrent of violet fire
-    Sound.zap();
-    Sound.fire();
+    Sound.voidBeam(1.05);
     const start = origin(), end = hitPoint(def);
     const axis = end.clone().sub(start), len = axis.length();
     axis.normalize();
@@ -421,7 +423,7 @@ const Battle3D = (() => {
     discard(ball);
     Board3D.scene.remove(light);
     // explosion
-    Sound.boom();
+    Sound.whoomp();
     Board3D.shake(0.16);
     flashHit(def, 0xffb070);
     clip(def, "Hit_A");
@@ -611,7 +613,7 @@ const Battle3D = (() => {
   // the wyvern hangs in the air and pours fire down on its prey
   async function breathStrike(atk, def) {
     const u = atk.userData;
-    Sound.magic();
+    Sound.roar();
     // rear the head back and draw breath
     await Promise.all([
       tw(u, { headPitch: -0.55, jawOpen: 0.15 }, { duration: 320, easing: "out" }),
@@ -623,7 +625,7 @@ const Battle3D = (() => {
       tw(u, { headPitch: 0.4, jawOpen: 0.55 }, { duration: 140, easing: "in" }),
       tw(atk.rotation, { x: -0.12 }, { duration: 140, easing: "in" }),
     ]);
-    Sound.fire();
+    Sound.dragonBreath(1.25);
     const target = hitPoint(def), mouth = new THREE.Vector3();
     const light = new THREE.PointLight(0xff6a1e, 0, 8);
     light.position.copy(target);
@@ -650,7 +652,6 @@ const Battle3D = (() => {
         }
         if (!hit && s.t > 0.18) {
           hit = true;
-          Sound.boom();
           Board3D.shake(0.12);
           Board3D.dustRing(def.position);
           clip(def, "Hit_A");
@@ -733,7 +734,7 @@ const Battle3D = (() => {
     const up = atk.position.clone();
     const fire = !!atk.userData.fireDive, lift = atk.userData.lift || 0;
     await tw(atk.rotation, { x: 0.35 }, { duration: 200, easing: "out" });     // rear back
-    if (fire) Sound.fire();
+    if (fire) { Sound.screech(); Sound.fire(); }
     // the phoenix becomes a ball of sunfire as it falls
     let ball = null;
     if (fire && !skipped) {
@@ -759,7 +760,7 @@ const Battle3D = (() => {
       tw(atk.rotation, { x: -0.5 }, { duration: fire ? 300 : 230, easing: "in" }),
     ]);
     if (fire) {
-      Sound.boom();
+      Sound.whoomp();
       fireBlast(hitPoint(def), 0xffc24a);
       fireRing(def.position, 1100, SUNFIRE);
       burnOn(def, 1300, SUNFIRE);
@@ -932,21 +933,21 @@ const Battle3D = (() => {
   // the treant heaves both limbs overhead, swollen into great boughs, and brings them down
   async function branchSlam(atk, def, dir) {
     const u = atk.userData, D = def.position.clone();
-    Sound.magic();
+    Sound.creak();
     await Promise.all([
       tw(u, { armRaise: 1.6, armGrow: 1 }, { duration: 620, easing: "out" }),
       tw(atk.rotation, { x: 0.24 }, { duration: 620, easing: "out" }),
       tw(atk.position, { y: 0.06 }, { duration: 620, easing: "out" }),
     ]);
     await pause(200);
+    Sound.swoosh(true);
     const home = atk.position.clone();
     await Promise.all([
       tw(u, { armRaise: 0.62 }, { duration: 150, easing: "in" }),
       tw(atk.rotation, { x: -0.42 }, { duration: 150, easing: "in" }),
       tw(atk.position, { x: home.x + dir.x * 0.3, z: home.z + dir.z * 0.3, y: 0 }, { duration: 150, easing: "in" }),
     ]);
-    Sound.thud();
-    Sound.boom();
+    Sound.woodCrack();
     Board3D.shake(0.3);
     Board3D.dustRing(D);
     flashHit(def);
