@@ -15,13 +15,16 @@ try:
         rating,dev,pop,plays=map(int,r[3:7]); th=set(r[7].split())
         if dev>90 or pop<90 or plays<800 or not 400<=rating<=1950: continue
         nm=len(r[2].split())//2
-        k=None
-        if 'mateIn1' in th: k='mate1'
-        elif 'fork' in th and nm in(2,3) and not any(x.startswith('mate') for x in th): k='fork'
-        elif 'hangingPiece' in th and nm<=2 and 'fork' not in th and not any(x.startswith('mate') for x in th): k='hang'
-        if not k: continue
-        c[k]+=1
-        out.append(dict(id=r[0],fen=r[1],mv=r[2],r=rating,pop=pop,pl=plays,th=sorted(th),k=k))
+        mate=any(x.startswith('mate') for x in th)
+        ks=[]
+        if 'mateIn1' in th: ks.append('mate1')
+        elif 'fork' in th and nm in(2,3) and not mate: ks.append('fork')
+        elif 'hangingPiece' in th and nm<=2 and 'fork' not in th and not mate: ks.append('hang')
+        if 'pin' in th and nm in(2,3) and 'fork' not in th and not mate: ks.append('pin')
+        if 'backRankMate' in th and nm<=3: ks.append('back')
+        for k in ks:
+            c[k]+=1
+            out.append(dict(id=r[0],fen=r[1],mv=r[2],r=rating,pop=pop,pl=plays,th=sorted(th),k=k))
 except Exception as e: print('end:',type(e).__name__,e)
 json.dump(out,open(sys.argv[2],'w'))
 print(n,c,round(time.time()-t,1),'s')

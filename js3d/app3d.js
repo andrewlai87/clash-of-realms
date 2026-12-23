@@ -20,7 +20,7 @@
     busy: false,
     over: false,
     hint: null,         // { from, to } drawn as green rings
-    fork: null,         // { from, to: [squares] } drawn as flames (or arrows, in flat view)
+    mark: null,         // a chess idea lit up on the board (see js/quests/ideas.js)
   };
   let epoch = 0;        // bumped whenever the position is replaced, so stale AI replies are dropped
 
@@ -60,7 +60,7 @@
   function syncFlat() {
     FlatBoard.render({
       board: game.board, selected: state.selected, legal: state.legal, last: state.lastMove,
-      check: game.inCheck() ? game.kingSq(game.turn) : null, hint: state.hint, fork: state.fork,
+      check: game.inCheck() ? game.kingSq(game.turn) : null, hint: state.hint, mark: state.mark,
     });
   }
 
@@ -368,7 +368,7 @@
       await acting;
       Object.assign(quest, { on: false, onMove: null });
       Object.assign(game, quest.saved.g);
-      Object.assign(state, { lastMove: quest.saved.lastMove, over: quest.saved.over, selected: null, hint: null, fork: null });
+      Object.assign(state, { lastMove: quest.saved.lastMove, over: quest.saved.over, selected: null, hint: null, mark: null });
       quest.saved = null;
       document.body.classList.remove("questing");
       window.dispatchEvent(new Event("resize"));
@@ -384,7 +384,7 @@
       game.load(fen);
       quest.color = color;
       quest.locked = true;
-      Object.assign(state, { lastMove: null, selected: null, hint: null, fork: null });
+      Object.assign(state, { lastMove: null, selected: null, hint: null, mark: null });
       Board3D.syncTo(game);
       faceFrom(color);
       refreshMarkers();
@@ -399,7 +399,7 @@
     rewind(n) {
       while (n-- > 0 && game.history.length) game.undo();
       const h = game.history;
-      Object.assign(state, { lastMove: h.length ? h[h.length - 1].move : null, selected: null, hint: null, fork: null });
+      Object.assign(state, { lastMove: h.length ? h[h.length - 1].move : null, selected: null, hint: null, mark: null });
       Board3D.syncTo(game);
       refreshMarkers();
     },

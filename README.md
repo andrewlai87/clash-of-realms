@@ -39,12 +39,14 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   spell projectiles, tower golems leap and ground-slam. The capturing piece
   always wins, so chess strategy stays pure. Click any battle to skip it;
   toggle battles off entirely in the panel.
-- **AI opponent** — three difficulty levels (Squire / Knight / Warlord),
+- **AI opponent** — six difficulty levels, from Squire to Archmage,
   minimax search with alpha-beta pruning. Or play a friend in local 2-player.
-- **Quests** — a campaign that teaches chess ideas. Realm 1, *The Twin Flames*,
-  teaches forks: a lesson, guided puzzles, trials that adapt to the player (and
-  bring missed puzzles back days later), and a mixed-puzzle boss with no clues.
-  No timers, accounts, or ads; progress stays on the device.
+- **Quests** — a campaign that teaches chess ideas, one realm each: *The Twin
+  Flames* (forks), *The Frozen Pass* (pins) and *The Fallen Keep* (back-rank
+  mates). Each has a lesson, guided puzzles, trials that adapt to the player
+  (and bring missed puzzles back days later), and a mixed-puzzle boss with no
+  clues. Everything is open from the start. No timers, accounts, or ads;
+  progress stays on the device.
 - **Flat view** — one tap swaps to a top-down board with standard symbols.
 - **Fantasy piece art** — every piece is hand-drawn SVG, palette-swapped per
   faction. Promotion and game-over screens are themed to match.
@@ -74,9 +76,10 @@ js/battle.js    cinematic capture-battle animations
 js/sound.js     WebAudio sound effects
 js/app.js       UI wiring: board, input, game flow, modals
 js/flatboard.js top-down board with standard chess symbols
-js/quests/      the campaign: quest flow, tactic detection, puzzle set
-js3d/           the 3D game (app3d.js runs it; questfx3d.js draws the fork flames)
-tools/puzzles/  rebuilds the puzzle set from the Lichess database
+js/quests/      the campaign: realms.js (story and lessons), ideas.js (what each
+                idea says and shows), quest flow, tactic detection, puzzle sets
+js3d/           the 3D game (app3d.js runs it; questfx3d.js draws the quest magic)
+tools/puzzles/  rebuilds the puzzle sets from the Lichess database
 ```
 
 ## Testing the engine

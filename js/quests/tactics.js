@@ -58,6 +58,51 @@ const Tactics = (() => {
     });
   }
 
+  // Every pin against `color`: a rook, bishop or queen looks through `pinned`
+  // at the king (absolute: moving is illegal) or at something worth more.
+  function pins(B, color) {
+    const out = [];
+    for (let by = 0; by < 64; by++) {
+      const a = B[by];
+      if (!a || a[0] === color || !"brq".includes(a[1])) continue;
+      for (const [dy, dx] of [[-1, -1], [-1, 1], [1, -1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        if (a[1] === "b" && !(dy && dx) || a[1] === "r" && dy && dx) continue;
+        let y = (by >> 3) + dy, x = (by & 7) + dx, pinned = -1;
+        for (; y >= 0 && y < 8 && x >= 0 && x < 8; y += dy, x += dx) {
+          const sq = y * 8 + x, p = B[sq];
+          if (!p) continue;
+          if (p[0] !== color) break;
+          if (pinned < 0) { if (p[1] === "k") break; pinned = sq; continue; }
+          const absolute = p[1] === "k";
+          if (absolute || VALUE[p[1]] > VALUE[B[pinned][1]] && VALUE[p[1]] > VALUE[a[1]]) out.push({ by, pinned, behind: sq, absolute });
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  // A back-rank mate: the king is checked along his own home row, and his own
+  // men block the way out. Returns { king, by, walls } or null.
+  function backRank(game) {
+    const B = game.board, c = game.turn, king = game.kingSq(c), row = c === "w" ? 7 : 0;
+    if (king >> 3 !== row || game.status().reason !== "checkmate") return null;
+    const walls = wallsOf(B, king);
+    for (let by = row * 8; by < row * 8 + 8; by++) {
+      const p = B[by];
+      if (p && p[0] !== c && "rq".includes(p[1]) && attacksFrom(B, by).includes(king)) return walls.length >= 2 ? { king, by, walls } : null;
+    }
+    return null;
+  }
+
+  // the king's own men standing on the squares in front of him
+  function wallsOf(B, king) {
+    const c = B[king][0], y = (king >> 3) + (c === "w" ? -1 : 1), out = [];
+    if (y < 0 || y > 7) return out;
+    for (let x = Math.max(0, (king & 7) - 1); x <= Math.min(7, (king & 7) + 1); x++) if (B[y * 8 + x] && B[y * 8 + x][0] === c) out.push(y * 8 + x);
+    return out;
+  }
+
   // "e2e4" / "e7e8q" → the matching legal move
   function findMove(game, uci) {
     const from = E.sqIndex(uci.slice(0, 2)), to = E.sqIndex(uci.slice(2, 4)), promo = uci[4] || null;
@@ -84,7 +129,7 @@ const Tactics = (() => {
     };
   }
 
-  return { VALUE, attacksFrom, defended, forkTargets, findMove, winsMaterial, mirror };
+  return { VALUE, attacksFrom, defended, forkTargets, pins, backRank, wallsOf, findMove, winsMaterial, mirror };
 })();
 
 if (typeof module !== "undefined") module.exports = Tactics;

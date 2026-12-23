@@ -69,6 +69,8 @@ const FlatBoard = (() => {
   function render(view) {
     last = view;
     if (!on) return;
+    const mark = drawn(view.mark);
+    grid.dataset.mark = view.mark ? view.mark.type : "";
     for (let c = 0; c < 64; c++) {
       const sq = squareAt(c), p = view.board[sq], x = c & 7, y = c >> 3;
       const cls = ["sq", (x + y) % 2 ? "dark" : "light"];
@@ -81,13 +83,22 @@ const FlatBoard = (() => {
         if (m) html += `<i class="marker ${p || m.flags === "ep" ? "marker-cap" : "marker-mv"}"></i>`;
       }
       if (view.hint && (view.hint.from === sq || view.hint.to === sq)) html += `<i class="marker marker-hint"></i>`;
-      if (view.fork && view.fork.to.includes(sq)) html += `<i class="marker marker-fork"></i>`;
+      if (mark.rings.includes(sq)) html += `<i class="marker marker-ring"></i>`;
+      if (mark.walls.includes(sq)) html += `<i class="marker marker-wall"></i>`;
       if (x === 0) html += `<b class="coord coord-rank">${8 - (sq >> 3)}</b>`;
       if (y === 7) html += `<b class="coord coord-file">${"abcdefgh"[sq & 7]}</b>`;
       cells[c].className = cls.join(" ");
       cells[c].innerHTML = html;
     }
-    art.innerHTML = view.fork ? view.fork.to.map(t => arrow(cellOf(view.fork.from), cellOf(t))).join("") : "";
+    art.innerHTML = mark.arrows.map(([a, b]) => arrow(cellOf(a), cellOf(b))).join("");
+  }
+
+  // an idea's mark, as arrows, ringed squares and walls
+  function drawn(m) {
+    if (!m) return { arrows: [], rings: [], walls: [] };
+    if (m.type === "fork") return { arrows: m.to.map(t => [m.from, t]), rings: m.to, walls: [] };
+    if (m.type === "pin") return { arrows: [[m.by, m.behind]], rings: [m.pinned], walls: [] };
+    return { arrows: m.by == null ? [] : [[m.by, m.king]], rings: [m.king], walls: m.walls };
   }
 
   function arrow(a, b) {
