@@ -20,8 +20,8 @@ const Quests = (() => {
   const TRIALS = 10, TRIALS_PASS = 6, BOSS = 8, BOSS_PASS = 6;
 
   const REALMS = [
-    { id: "forks", name: "The Twin Flames", idea: "Forks", teacher: ["n", "w"], who: "Sun Phoenix", open: true,
-      story: "The Vampire Lord has seized the Twin Flames, home of the Sun Phoenix. She can win it back, with your help. First, she'll teach you her secret: <b>never strike one enemy when you can strike two.</b>" },
+    { id: "forks", name: "The Twin Flames", idea: "Forks", teacher: ["n", "w"], who: "Sun Phoenix (Knight)", open: true,
+      story: "The Vampire Lord (King) has seized the Twin Flames, home of the Sun Phoenix (Knight). She can win it back, with your help. First, she'll teach you her secret: <b>never strike one enemy when you can strike two.</b>" },
     { name: "The Frozen Pass", idea: "Pins", teacher: ["b", "w"] },
     { name: "The Void Rift", idea: "Skewers", teacher: ["q", "b"] },
     { name: "The Hidden Blade", idea: "Discovered attacks", teacher: ["q", "w"] },
@@ -31,8 +31,8 @@ const Quests = (() => {
 
   // creature first, then the real chess name, so both get learned
   const NAMES = {
-    wp: "Halberdier pawn", wn: "Phoenix knight", wb: "Archmage bishop", wr: "Treant rook", wq: "Seraph queen", wk: "Ivory king",
-    bp: "Legion pawn", bn: "Wyvern knight", bb: "Pyromancer bishop", br: "Golem rook", bq: "Nyx queen", bk: "Vampire king",
+    wp: "Halberdier (Pawn)", wn: "Phoenix (Knight)", wb: "Archmage (Bishop)", wr: "Treant (Rook)", wq: "Seraph (Queen)", wk: "High King",
+    bp: "Legionnaire (Pawn)", bn: "Wyvern (Knight)", bb: "Pyromancer (Bishop)", br: "Golem (Rook)", bq: "Nyx (Queen)", bk: "Vampire Lord (King)",
   };
 
   // ---------- saved progress ----------
@@ -171,7 +171,8 @@ const Quests = (() => {
   // ---------- one puzzle ----------
 
   const nameAt = sq => NAMES[Realm.game.board[sq]];
-  const list = names => names.join(" and the ");
+  const the = name => (name.startsWith("Nyx") ? name : "the " + name);       // Nyx is a name, not a kind of creature
+  const list = names => names.map(the).join(" and ");
 
   function showFork(sq) {
     const targets = Tactics.forkTargets(Realm.game.board, sq);
@@ -215,8 +216,8 @@ const Quests = (() => {
   }
 
   function praise(p, forkInfo, last) {
-    if (p.kind === "fork" && forkInfo) return `<b>A fork!</b> Your ${forkInfo.by} attacked the ${list(forkInfo.on)} at the same time. They couldn't save both.`;
-    if (p.kind === "hang") return `<b>Free piece!</b> Nothing was protecting the ${NAMES[last.victim] || "target"}. Always look for undefended pieces.`;
+    if (p.kind === "fork" && forkInfo) return `<b>A fork!</b> Your ${forkInfo.by} attacked ${list(forkInfo.on)} at the same time. They couldn't save both.`;
+    if (p.kind === "hang") return `<b>Free piece!</b> Nothing was protecting ${last.victim ? the(NAMES[last.victim]) : "that piece"}. Always look for undefended pieces.`;
     return "<b>Checkmate!</b> The king had nowhere left to go.";
   }
 
@@ -281,7 +282,7 @@ const Quests = (() => {
         const targets = showFork(sq);
         forkInfo = { by: nameAt(sq), on: targets.map(nameAt) };
         splash("Fork!");
-        say(`Your <b>${forkInfo.by}</b> attacks the <b>${list(forkInfo.on)}</b>, both at once!`, "good");
+        say(`Your <b>${forkInfo.by}</b> attacks <b>${list(forkInfo.on)}</b>, both at once!`, "good");
         await still(sleep(2300));
       }
       if (g.status().reason === "checkmate") break;
@@ -323,13 +324,13 @@ const Quests = (() => {
     await still(Realm.play(mv("d5c7"), false));
     showFork(at("c7"));
     splash("Fork!");
-    say("<b>Check!</b> And I'm attacking the queen too. Two targets, one Phoenix.");
+    say("<b>Check!</b> And I'm attacking Nyx (Queen) too. Two targets, one Phoenix (Knight).");
     await still(pressed("What happens next?"));
     hideFork();
     await still(Realm.play(mv("e8f8"), false));
     showFork(at("c7"));
-    say("A king in check must get safe first, so he ran. And the queen is still standing there…");
-    await still(pressed("Take the queen"));
+    say("A king in check must get safe first, so the Vampire Lord (King) ran. And Nyx (Queen) is still standing there…");
+    await still(pressed("Take Nyx (Queen)"));
     hideFork();
     await still(Realm.play(mv("c7a6"), Realm.battles));
     say("Remember this: <b>forks with check are the strongest</b>, because the enemy must deal with the check first. And I'm not the only one who can do it. Any piece can fork, even a pawn!");
@@ -344,14 +345,14 @@ const Quests = (() => {
     panel({ title: "First Flight", teacher: realm.teacher, count: set.length });
     for (let i = 0; i < set.length; i++) {
       ui.pips[i].className = "now";
-      const r = await puzzle(set[i], still, { intro: i ? "Your move. Where can the Phoenix strike twice?" : "Your move. One of the Phoenix's jumps attacks two targets. Find it!" });
+      const r = await puzzle(set[i], still, { intro: i ? "Your move. Where can the Phoenix (Knight) strike twice?" : "Your move. The Phoenix (Knight) has one jump that attacks two targets. Find it!" });
       ui.pips[i].className = r.clean ? "star" : "done";
       await still(pressed(i + 1 < set.length ? "Next" : "Finish"));
     }
     save.forks.guided = true;
     store();
     leave();
-    sheet("First flight complete!", "The Phoenix is impressed. Now try her trials: ten puzzles that adjust to you. Not every fork comes from a knight.", [["⚔ Begin the trials", trials], ["Back to the map", openRealm, true]]);
+    sheet("First flight complete!", "The Phoenix (Knight) is impressed. Now try her trials: ten puzzles that adjust to you. Other pieces can fork too!", [["⚔ Begin the trials", trials], ["Back to the map", openRealm, true]]);
   });
 
   const trials = () => stage(async still => {
@@ -376,9 +377,9 @@ const Quests = (() => {
     leave();
     Sound.fanfare();
     const score = `You solved <b>${firsts} of ${TRIALS}</b> on the first try.`;
-    if (pass && !had) sheet("The trials are won!", `${score} The way to the Vampire Lord is open.`, [["🛡 Face the Vampire Lord", boss], ["Back to the map", openRealm, true]]);
+    if (pass && !had) sheet("The trials are won!", `${score} The way to the Vampire Lord (King) is open.`, [["🛡 Face the Vampire Lord", boss], ["Back to the map", openRealm, true]]);
     else if (P.trials) sheet("Trials complete!", score, [["Train again", trials], ["Back to the map", openRealm, true]]);
-    else sheet("Good training!", `${score} Get ${TRIALS_PASS} to reach the Vampire Lord. Take your time on each one: there is no clock. The ones you missed will come back in a few days.`, [["Try again", trials], ["Back to the map", openRealm, true]]);
+    else sheet("Good training!", `${score} Get ${TRIALS_PASS} to reach the Vampire Lord (King). Take your time on each one: there is no clock. The ones you missed will come back in a few days.`, [["Try again", trials], ["Back to the map", openRealm, true]]);
   });
 
   const boss = () => stage(async still => {
@@ -458,7 +459,7 @@ const Quests = (() => {
     const P = save.forks;
     const steps = [
       ["The Phoenix's Secret", "See how a fork works", story, true, P.story, ""],
-      ["First Flight", "Three puzzles with the Phoenix", guided, P.story, P.guided, ""],
+      ["First Flight", "Three puzzles with the Phoenix (Knight)", guided, P.story, P.guided, ""],
       ["Trials of Fire", `Ten puzzles that adjust to you. Get ${TRIALS_PASS} first time`, trials, P.guided, P.trials, P.bestTrial ? `Best ${P.bestTrial}/${TRIALS}` : ""],
       ["The Vampire Lord", "Mixed puzzles, and no clues", boss, P.trials, P.boss, P.bestBoss ? `Best ${P.bestBoss}/${BOSS}` : ""],
     ];
