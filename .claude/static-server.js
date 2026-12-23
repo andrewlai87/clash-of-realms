@@ -35,7 +35,7 @@ http.createServer((req, res) => {
   if (!full.startsWith(root)) { res.writeHead(403); return res.end("forbidden"); }
   fs.readFile(full, (err, data) => {
     if (err) { res.writeHead(404); return res.end("not found"); }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(full)] || "application/octet-stream" });
+    res.writeHead(200, { "Content-Type": MIME[path.extname(full)] || "application/octet-stream", "Cache-Control": "no-cache" });
     res.end(data);
   });
 }).listen(port, () => console.log("listening on " + port));

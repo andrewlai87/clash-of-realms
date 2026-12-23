@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION whenever cached assets must be invalidated.
  */
-const VERSION = "cor-v8";
+const VERSION = "cor-v9";
 
 const CODE = [
   ".",
@@ -68,7 +68,7 @@ const ASSETS = [
 
 self.addEventListener("install", e => {
   e.waitUntil(
-    caches.open(VERSION).then(cache => cache.addAll([...CODE, ...ASSETS])).then(() => self.skipWaiting())
+    caches.open(VERSION).then(cache => cache.addAll([...CODE.map(u => new Request(u, { cache: "reload" })), ...ASSETS])).then(() => self.skipWaiting())
   );
 });
 
@@ -103,9 +103,11 @@ self.addEventListener("fetch", e => {
       }))
     );
   } else {
-    // network-first: pick up code changes when online, fall back offline
+    // network-first: pick up code changes when online, fall back offline.
+    // "no-cache" re-checks every file with the server, so an old page can never
+    // be paired with new scripts (that mix stops the game from starting).
     e.respondWith(
-      fetch(req).then(resp => {
+      fetch(req, { cache: "no-cache" }).then(resp => {
         if (resp.ok) {            // never cache a 404 or server error
           const copy = resp.clone();
           caches.open(VERSION).then(c => c.put(req, copy));
