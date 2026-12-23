@@ -1208,5 +1208,5 @@ const Battle3D = (() => {
     await camRestore(skipped ? 0 : 650);
   }
 
-  return { play, skip };
+  return { play, skip, fighterName };
 })();

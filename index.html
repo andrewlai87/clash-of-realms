@@ -29,12 +29,18 @@
     </div>
 
     <aside id="panel">
+      <section class="panel-box" id="quest-panel" hidden></section>
+      <div id="board-tools">
+        <button class="btn" id="btn-quests">Quests</button>
+        <button class="btn btn-ghost" id="btn-flat"></button>
+      </div>
+
       <section class="panel-box" id="status-panel">
         <div id="turn-banner"></div>
         <div id="status-msg"></div>
       </section>
 
-      <section class="panel-box">
+      <section class="panel-box" id="command-panel">
         <h3>Command</h3>
         <div class="ctl-row">
           <label for="mode-select">Foe</label>
@@ -74,10 +80,11 @@
           <label><input type="checkbox" id="toggle-sound" checked> Sound</label>
           <label><input type="checkbox" id="toggle-gfx" checked> Rich graphics</label>
           <label><input type="checkbox" id="toggle-scene" checked> Battlefield</label>
+          <label id="embers-row" hidden><input type="checkbox" id="toggle-embers"> Phoenix embers</label>
         </div>
       </section>
 
-      <section class="panel-box">
+      <section class="panel-box" id="fallen-panel">
         <h3>The Fallen</h3>
         <div class="captured-label">Ivory Order</div>
         <div class="captured-row" id="captured-w"></div>
@@ -91,6 +98,9 @@
   <script src="js/pieces.js"></script>
   <script src="js/sound.js"></script>
   <script src="js/ai.js"></script>
+  <script src="js/flatboard.js"></script>
+  <script src="js/quests/tactics.js"></script>
+  <script src="js/quests/puzzles-forks.js"></script>
   <script src="js3d/vendor/three.min.js"></script>
   <script src="js3d/vendor/GLTFLoader.js"></script>
   <script src="js3d/vendor/SkeletonUtils.js"></script>
@@ -104,7 +114,9 @@
   <script src="js3d/pieces3d.js"></script>
   <script src="js3d/board3d.js"></script>
   <script src="js3d/battle3d.js"></script>
+  <script src="js3d/questfx3d.js"></script>
   <script src="js3d/app3d.js"></script>
+  <script src="js/quests/quests.js"></script>
   <script>
     // Offline support — only registers on secure origins (https / localhost).
     if ("serviceWorker" in navigator &&

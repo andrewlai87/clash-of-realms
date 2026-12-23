@@ -41,6 +41,11 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   toggle battles off entirely in the panel.
 - **AI opponent** — three difficulty levels (Squire / Knight / Warlord),
   minimax search with alpha-beta pruning. Or play a friend in local 2-player.
+- **Quests** — a campaign that teaches chess ideas. Realm 1, *The Twin Flames*,
+  teaches forks: a lesson, guided puzzles, trials that adapt to the player (and
+  bring missed puzzles back days later), and a mixed-puzzle boss with no clues.
+  No timers, accounts, or ads; progress stays on the device.
+- **Flat view** — one tap swaps to a top-down board with standard symbols.
 - **Fantasy piece art** — every piece is hand-drawn SVG, palette-swapped per
   faction. Promotion and game-over screens are themed to match.
 - **Synthesized sound** — sword clangs, spell blasts, and victory fanfares
@@ -68,6 +73,10 @@ js/pieces.js    SVG fantasy piece art + faction palettes
 js/battle.js    cinematic capture-battle animations
 js/sound.js     WebAudio sound effects
 js/app.js       UI wiring: board, input, game flow, modals
+js/flatboard.js top-down board with standard chess symbols
+js/quests/      the campaign: quest flow, tactic detection, puzzle set
+js3d/           the 3D game (app3d.js runs it; questfx3d.js draws the fork flames)
+tools/puzzles/  rebuilds the puzzle set from the Lichess database
 ```
 
 ## Testing the engine
@@ -85,6 +94,8 @@ node -e "const E = require('./js/engine.js'); console.log(E.perft(new E.Game(), 
 - More elaborate per-matchup battle choreography
 
 ## Credits
+
+Puzzles — the [Lichess puzzle database](https://database.lichess.org/#puzzles) (CC0)
 
 Character models and animations:
 

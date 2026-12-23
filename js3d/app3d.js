@@ -19,7 +19,13 @@
     lastMove: null,
     busy: false,
     over: false,
+    hint: null,         // { from, to } drawn as green rings
+    fork: null,         // { from, to: [squares] } drawn as flames (or arrows, in flat view)
   };
+  let epoch = 0;        // bumped whenever the position is replaced, so stale AI replies are dropped
+
+  // While a quest runs it owns the board: moves go to quest.onMove, not the game.
+  const quest = { on: false, locked: true, color: "w", onMove: null, saved: null };
 
   const statusMsg = document.getElementById("status-msg");
   const turnBanner = document.getElementById("turn-banner");
@@ -27,6 +33,7 @@
   const capturedB = document.getElementById("captured-b");
 
   Board3D.init(document.getElementById("board3d"), onSquareClick);
+  FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, () => refreshMarkers());
 
   // ---------- status / trays ----------
 
@@ -46,6 +53,15 @@
     Board3D.setLastMove(state.lastMove);
     Board3D.setCheck(game.inCheck() ? game.kingSq(game.turn) : null);
     Board3D.setSelection(state.selected, state.legal, game);
+    Board3D.setHint(state.hint);
+    syncFlat();
+  }
+
+  function syncFlat() {
+    FlatBoard.render({
+      board: game.board, selected: state.selected, legal: state.legal, last: state.lastMove,
+      check: game.inCheck() ? game.kingSq(game.turn) : null, hint: state.hint, fork: state.fork,
+    });
   }
 
   function renderCaptured() {
@@ -65,7 +81,8 @@
 
   function onSquareClick(i) {
     if (state.busy || state.over) return;
-    if (state.mode === "ai" && game.turn !== state.playerColor) return;
+    if (quest.on) { if (quest.locked || game.turn !== quest.color) return; }
+    else if (state.mode === "ai" && game.turn !== state.playerColor) return;
     const p = game.board[i];
     if (state.selected != null) {
       const candidates = state.legal.filter(m => m.from === state.selected && m.to === i);
@@ -74,10 +91,10 @@
         Board3D.setSelection(null, [], game);
         if (candidates[0].promo) {
           choosePromotion(game.turn).then(promoType => {
-            executeMove(candidates.find(m => m.promo === promoType));
+            submitMove(candidates.find(m => m.promo === promoType));
           });
         } else {
-          executeMove(candidates[0]);
+          submitMove(candidates[0]);
         }
         return;
       }
@@ -91,7 +108,10 @@
     refreshMarkers();
   }
 
-  // ---------- moving ----------
+  function submitMove(move) {
+    if (!quest.on) return executeMove(move);
+    if (!quest.locked && quest.onMove) quest.onMove(move);
+  }
 
   // ---------- hints ----------
 
@@ -100,7 +120,9 @@
 
   function clearHint() {
     hintId++;
+    state.hint = null;
     Board3D.setHint(null);
+    syncFlat();
     if (statusMsg.textContent.startsWith("💡")) statusMsg.textContent = "";
   }
 
@@ -113,13 +135,16 @@
     const move = await AI.bestMove(game, "warlord");
     if (id !== hintId || state.busy || !move) return;     // the position moved on while we thought
     state.selected = null;
-    Board3D.setSelection(null, [], game);
-    Board3D.setHint(move);
+    state.hint = move;
+    refreshMarkers();
     const target = game.board[move.to] || move.flags === "ep";
     statusMsg.textContent = `💡 Your advisors suggest: ${Pieces.TITLES[game.board[move.from][1]]} ${SQ(move.from)} ${target ? "takes" : "to"} ${SQ(move.to)}.`;
   }
 
-  async function executeMove(move) {
+  // ---------- moving ----------
+
+  // Act a move out on the board, then make it in the game.
+  async function performMove(move, battle) {
     state.busy = true;
     clearHint();
     Board3D.setSelection(null, [], game);
@@ -127,14 +152,15 @@
     const capSq = move.flags === "ep" ? move.to + (attacker[0] === "w" ? 8 : -8) : move.to;
     const victim = game.board[capSq];
 
-    if (victim && state.battles) {
+    if (victim && battle) {
+      FlatBoard.setHidden(true);        // the flat view steps aside for the fight
       await Battle3D.play(move, game);
     } else if (victim) {
       Sound.clang();
-      await Board3D.quickCapture(move, capSq);
+      await Promise.all([Board3D.quickCapture(move, capSq), FlatBoard.slide(move)]);
     } else {
       Sound.move();
-      await Board3D.animateMove(move, game);
+      await Promise.all([Board3D.animateMove(move, game), FlatBoard.slide(move)]);
     }
 
     game.make(move);
@@ -143,6 +169,11 @@
     state.selected = null;
     state.busy = false;
     refreshMarkers();
+    FlatBoard.setHidden(false);
+  }
+
+  async function executeMove(move) {
+    await performMove(move, state.battles);
     renderCaptured();
     refreshStatus();
 
@@ -155,9 +186,12 @@
 
   function aiTurn() {
     state.busy = true;
+    const mine = epoch;
     refreshStatus("The enemy plots its move…");
     setTimeout(async () => {
-      const move = await AI.bestMove(game, state.aiLevel);
+      if (mine !== epoch) return;
+      const move = await AI.bestMove(copyOf(game), state.aiLevel);
+      if (mine !== epoch) return;       // a new game began while it was thinking
       state.busy = false;
       if (move) executeMove(move);
     }, 450);
@@ -234,7 +268,18 @@
 
   // ---------- controls ----------
 
+  // a separate copy to think on, so the board is never read mid-search
+  function copyOf(g) {
+    const c = new Engine.Game();
+    Object.assign(c, {
+      board: g.board.slice(), turn: g.turn, castling: { ...g.castling }, ep: g.ep,
+      halfmove: g.halfmove, fullmove: g.fullmove, history: g.history.slice(),
+    });
+    return c;
+  }
+
   function newGame() {
+    epoch++;
     clearHint();
     document.getElementById("gameover-overlay")?.remove();
     game.load(Engine.START_FEN);
@@ -243,11 +288,16 @@
     state.busy = false;
     state.over = false;
     Board3D.fullSync(game);
-    Board3D.setHome(state.mode === "ai" ? state.playerColor : "w");
+    faceFrom(state.mode === "ai" ? state.playerColor : "w");
     refreshMarkers();
     renderCaptured();
     refreshStatus();
     if (state.mode === "ai" && game.turn !== state.playerColor) aiTurn();
+  }
+
+  function faceFrom(color) {
+    Board3D.setHome(color, quest.on ? 13 : undefined);      // puzzles need every square in view
+    FlatBoard.setSide(color);
   }
 
   function undo() {
@@ -276,7 +326,7 @@
   $("color-select").addEventListener("change", e => { state.playerColor = e.target.value; newGame(); });
   $("btn-new").addEventListener("click", newGame);
   $("btn-undo").addEventListener("click", undo);
-  $("btn-flip").addEventListener("click", () => Board3D.flipCamera());
+  $("btn-flip").addEventListener("click", () => { Board3D.flipCamera(); FlatBoard.flip(); });
   $("btn-hint").addEventListener("click", showHint);
   $("toggle-battles").addEventListener("change", e => { state.battles = e.target.checked; });
   $("toggle-sound").addEventListener("change", e => { Sound.setMuted(!e.target.checked); });
@@ -287,11 +337,80 @@
   $("toggle-gfx").disabled = !Gfx3D.supported;
   $("toggle-gfx").addEventListener("change", e => { e.target.checked = Board3D.setRichGraphics(e.target.checked); });
 
+  // ---------- quests (js/quests/quests.js drives these) ----------
+
+  let acting = Promise.resolve();       // the move being acted out right now, if any
+
+  window.Realm = {
+    get game() { return game; },
+    get idle() { return !state.busy; },
+    get battles() { return state.battles; },
+    copy: () => copyOf(game),
+
+    // set the player's own game aside and hand the board to a quest
+    enter(onMove) {
+      if (quest.on) { quest.onMove = onMove; return; }
+      quest.saved = { g: copyOf(game), lastMove: state.lastMove, over: state.over };
+      Object.assign(quest, { on: true, locked: true, onMove });
+      state.over = false;
+      document.body.classList.add("questing");
+      window.dispatchEvent(new Event("resize"));      // the board may change size
+      window.scrollTo(0, 0);
+    },
+
+    // give the board back, exactly as it was
+    async exit() {
+      if (!quest.on) return;
+      Battle3D.skip();
+      await acting;
+      Object.assign(quest, { on: false, onMove: null });
+      Object.assign(game, quest.saved.g);
+      Object.assign(state, { lastMove: quest.saved.lastMove, over: quest.saved.over, selected: null, hint: null, fork: null });
+      quest.saved = null;
+      document.body.classList.remove("questing");
+      window.dispatchEvent(new Event("resize"));
+      Board3D.syncTo(game);
+      faceFrom(state.mode === "ai" ? state.playerColor : "w");
+      refreshMarkers();
+      renderCaptured();
+      refreshStatus();
+    },
+
+    async load(fen, color) {
+      await acting;
+      game.load(fen);
+      quest.color = color;
+      quest.locked = true;
+      Object.assign(state, { lastMove: null, selected: null, hint: null, fork: null });
+      Board3D.syncTo(game);
+      faceFrom(color);
+      refreshMarkers();
+    },
+
+    play(move, battle) {
+      acting = performMove(move, battle).then(() => { if (game.inCheck()) Sound.check(); });
+      return acting;
+    },
+
+    // take back the last `n` half-moves
+    rewind(n) {
+      while (n-- > 0 && game.history.length) game.undo();
+      const h = game.history;
+      Object.assign(state, { lastMove: h.length ? h[h.length - 1].move : null, selected: null, hint: null, fork: null });
+      Board3D.syncTo(game);
+      refreshMarkers();
+    },
+
+    lock(on) { quest.locked = on; if (on) state.selected = null; refreshMarkers(); },
+    show(marks) { Object.assign(state, marks); refreshMarkers(); },
+  };
+
   // Debug hooks (used by dev tooling; harmless in production)
   window.debugState = () => ({ turn: game.turn, busy: state.busy, over: state.over });
   window.debugBoard = () => game.board.map((p, i) => p ? `${i}:${p}` : null).filter(Boolean).join(" ");
   window.debugClick = sq => onSquareClick(sq);
   window.debugLoad = fen => {
+    epoch++;
     clearHint();
     game.load(fen);
     state.selected = null;
@@ -311,5 +430,6 @@
     refreshMarkers();
     renderCaptured();
     refreshStatus();
+    window.dispatchEvent(new Event("armies-ready"));
   });
 })();

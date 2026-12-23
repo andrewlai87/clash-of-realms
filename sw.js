@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION whenever cached assets must be invalidated.
  */
-const VERSION = "cor-v7";
+const VERSION = "cor-v8";
 
 const CODE = [
   ".",
@@ -17,12 +17,17 @@ const CODE = [
   "js/pieces.js",
   "js/sound.js",
   "js/ai.js",
+  "js/flatboard.js",
+  "js/quests/tactics.js",
+  "js/quests/puzzles-forks.js",
+  "js/quests/quests.js",
   "js3d/tween3d.js",
   "js3d/gfx3d.js",
   "js3d/scenery3d.js",
   "js3d/pieces3d.js",
   "js3d/board3d.js",
   "js3d/battle3d.js",
+  "js3d/questfx3d.js",
   "js3d/app3d.js",
 ];
 

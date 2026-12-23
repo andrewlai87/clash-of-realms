@@ -355,6 +355,73 @@ const Board3D = (() => {
     }
   }
 
+  // Like fullSync, but keeps every figure it can: stays put if its square is
+  // unchanged, else walks onto a square that needs one. Rebuilding an army is
+  // slow, and quests change position constantly.
+  function syncTo(game) {
+    const spare = [], need = [];
+    for (let i = 0; i < 64; i++) {
+      const g = pieces[i], p = game.board[i];
+      if (g && p && g.userData.type === p[1] && g.userData.color === p[0]) { place(g, i); continue; }
+      if (g) { spare.push(g); pieces[i] = null; }
+      if (p) need.push(i);
+    }
+    for (const i of need) {
+      const p = game.board[i];
+      const k = spare.findIndex(g => g.userData.type === p[1] && g.userData.color === p[0]);
+      if (k < 0) { addPiece(p[1], p[0], i); continue; }
+      const g = spare.splice(k, 1)[0];
+      pieces[i] = g;
+      place(g, i);
+    }
+    for (const g of spare) piecesGroup.remove(g);
+  }
+
+  function place(g, sq) {
+    g.userData.sq = sq;
+    g.position.set(worldX(sq), 0, worldZ(sq));
+    g.rotation.set(0, factionYaw(g.userData.color), 0);
+    g.visible = true;
+  }
+
+  // A still picture of one character, for the quest screens.
+  function portrait(type, color, size = 256) {
+    const stage = new THREE.Scene();
+    stage.environment = scene.environment;
+    const g = Pieces3D.build(type, color);
+    g.rotation.y = Math.PI + 0.45;        // three-quarter view, facing us
+    stage.add(g, new THREE.HemisphereLight(0xfff0d8, 0x3a2c50, 0.9));
+    const key = new THREE.DirectionalLight(0xffe2b0, 1.9);
+    key.position.set(2, 3, 4);
+    stage.add(key);
+    const now = performance.now();
+    for (let i = 0; i < 12; i++) tickPiece(g, now + i * 40, 0.04);
+    stage.updateMatrixWorld(true);
+    const h = (g.userData.lift || 0) + (g.userData.height || 1.1);
+    const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 30);
+    cam.layers.enable(1);
+    cam.position.set(0, h * 0.72, g.userData.flyer ? 3.9 : 3.0);
+    cam.lookAt(0, h * (g.userData.flyer ? 0.68 : 0.55), 0);
+    const rt = new THREE.WebGLRenderTarget(size, size);
+    renderer.setRenderTarget(rt);
+    renderer.setClearColor(0x1c1428, 1);
+    renderer.clear();
+    renderer.render(stage, cam);
+    const px = new Uint8Array(size * size * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, size, size, px);
+    renderer.setRenderTarget(null);
+    rt.dispose();
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    const x = c.getContext("2d"), img = x.createImageData(size, size);
+    for (let r = 0; r < size; r++) for (let i = 0; i < size * 4; i++) {
+      const v = px[(size - 1 - r) * size * 4 + i];
+      img.data[r * size * 4 + i] = i % 4 === 3 ? 255 : 255 * Math.pow(v / 255, 1 / 2.2);    // linear → screen
+    }
+    x.putImageData(img, 0, 0);
+    return c.toDataURL("image/png");
+  }
+
   function getPiece(sq) { return pieces[sq]; }
 
   // Reconcile the piece map after game.make(move). All visual motion has
@@ -694,11 +761,12 @@ const Board3D = (() => {
 
   // a suggested move: a green ring under the piece and on its destination
   let hintMeshes = [];
-  function setHint(move) {
+  function setHint(move) {       // move.to may be missing: "look at this piece"
     for (const m of hintMeshes) statusGroup.remove(m);
     hintMeshes = [];
     if (!move) return;
     for (const [sq, geo] of [[move.from, new THREE.RingGeometry(0.36, 0.46, 28)], [move.to, new THREE.RingGeometry(0.2, 0.32, 28)]]) {
+      if (sq == null) continue;
       const m = flatMesh(geo, 0x4fe08a, 0.95, MARKER_Y.select, worldX(sq), worldZ(sq));
       statusGroup.add(m);
       hintMeshes.push(m);
@@ -806,14 +874,14 @@ const Board3D = (() => {
     });
   }
 
-  function setHome(color) {
+  function setHome(color, radius = 11.6) {
     orbit.theta = color === "w" ? 0 : Math.PI;
     orbit.phi = 0.98;
-    orbit.radius = 11.6;
+    orbit.radius = radius;
   }
 
   return {
-    init, fullSync, getPiece, addPiece, removePiece, commitMove,
+    init, fullSync, syncTo, portrait, getPiece, addPiece, removePiece, commitMove,
     animateMove, quickCapture, slide, leap, walkTo, walkToPos, resetPose,
     setSelection, setLastMove, setCheck, setHint,
     spawnBurst, dustRing, shake, trackAnim, untrackAnim,
