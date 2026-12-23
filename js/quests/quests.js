@@ -29,11 +29,7 @@ const Quests = (() => {
     { name: "The King's Gambit", idea: "Sacrifices", teacher: ["k", "w"] },
   ];
 
-  // creature first, then the real chess name, so both get learned
-  const NAMES = {
-    wp: "Halberdier (Pawn)", wn: "Phoenix (Knight)", wb: "Archmage (Bishop)", wr: "Treant (Rook)", wq: "Seraph (Queen)", wk: "High King",
-    bp: "Legionnaire (Pawn)", bn: "Wyvern (Knight)", bb: "Pyromancer (Bishop)", br: "Golem (Rook)", bq: "Nyx (Queen)", bk: "Vampire Lord (King)",
-  };
+  const NAMES = Pieces.NAMES;
 
   // ---------- saved progress ----------
 

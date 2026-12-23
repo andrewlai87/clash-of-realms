@@ -12,6 +12,11 @@
 const Pieces = (() => {
 
   const TITLES = { p: "Footman", n: "Knight", b: "Battlemage", r: "Tower Golem", q: "Sorceress-Queen", k: "High King" };
+  // the 3D game's characters: creature first, then the real chess name, so both get learned
+  const NAMES = {
+    wp: "Halberdier (Pawn)", wn: "Phoenix (Knight)", wb: "Archmage (Bishop)", wr: "Treant (Rook)", wq: "Seraph (Queen)", wk: "High King",
+    bp: "Legionnaire (Pawn)", bn: "Wyvern (Knight)", bb: "Pyromancer (Bishop)", br: "Golem (Rook)", bq: "Nyx (Queen)", bk: "Vampire Lord (King)",
+  };
   const FACTIONS = { w: "Ivory Order", b: "Obsidian Legion" };
 
   function palette(color) {
@@ -264,5 +269,5 @@ const Pieces = (() => {
       `</g></svg>`;
   }
 
-  return { svg, TITLES, FACTIONS, palette };
+  return { svg, TITLES, NAMES, FACTIONS, palette };
 })();

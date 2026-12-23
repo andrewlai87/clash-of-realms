@@ -421,6 +421,7 @@ select {
 }
 .promo-btn:hover { background: #fff6dd; box-shadow: 0 0 14px rgba(216, 171, 74, 0.7); transform: translateY(-2px); }
 .promo-btn svg { width: 56px; height: 67px; }
+.promo-btn img { width: 72px; height: 72px; border-radius: 50%; border: 2px solid var(--gold-dark); }
 
 .go-art svg { width: 90px; height: 108px; margin: 0 4px; }
 .go-btns { display: flex; gap: 10px; justify-content: center; margin-top: 8px; }
@@ -597,6 +598,7 @@ select {
   .questing #board3d { width: min(100vw - 380px, 78vh); height: min(100vw - 380px, 78vh); }     /* keep the words beside the board */
 }
 @media (max-width: 560px) {
+  #battle3d-banner { width: 94%; justify-content: center; white-space: normal; text-align: center; }
   .modal.q-map, .modal.q-realm-sheet { padding: 20px 14px; }
   .q-realms { grid-template-columns: repeat(2, 1fr); }
   .q-title { flex-direction: column; text-align: center; padding: 0; }

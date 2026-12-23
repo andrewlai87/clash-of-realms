@@ -32,12 +32,7 @@ const Battle3D = (() => {
     skipResolvers = [];
   }
 
-  // the 3D set's own creatures, where they differ from the classic titles
-  const CREATURES = { wr: "Ancient Treant", br: "Magma Golem", wn: "Sun Phoenix", bn: "Obsidian Wyvern", bb: "Obsidian Pyromancer", wq: "Seraph Queen", bq: "Nyx, Queen of Night", bk: "Vampire Lord", wb: "Archmage of Light" };
-
-  function fighterName(piece) {
-    return CREATURES[piece] || `${piece[0] === "w" ? "Ivory" : "Obsidian"} ${Pieces.TITLES[piece[1]]}`;
-  }
+  const fighterName = piece => Pieces.NAMES[piece];
 
   function faceYaw(g, targetYaw, duration = 220) {
     const cur = g.rotation.y;

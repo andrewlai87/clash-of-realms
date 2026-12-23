@@ -137,8 +137,9 @@
     state.selected = null;
     state.hint = move;
     refreshMarkers();
-    const target = game.board[move.to] || move.flags === "ep";
-    statusMsg.textContent = `💡 Your advisors suggest: ${Pieces.TITLES[game.board[move.from][1]]} ${SQ(move.from)} ${target ? "takes" : "to"} ${SQ(move.to)}.`;
+    const foe = move.flags === "ep" ? Engine.other(game.turn) + "p" : game.board[move.to];
+    const action = foe ? `takes ${Pieces.NAMES[foe]} on` : "to";
+    statusMsg.textContent = `💡 Your advisors suggest: ${Pieces.NAMES[game.board[move.from]]} on ${SQ(move.from)} ${action} ${SQ(move.to)}.`;
   }
 
   // ---------- moving ----------
@@ -205,13 +206,15 @@
       overlay.className = "modal-overlay";
       const box = document.createElement("div");
       box.className = "modal promo-modal";
-      box.innerHTML = `<h2>A Footman Ascends!</h2><p>Choose thy champion:</p>`;
+      box.innerHTML = `<h2>Your Pawn Is Promoted!</h2><p>Choose your champion:</p>`;
       const row = document.createElement("div");
       row.className = "promo-row";
       for (const t of ["q", "r", "b", "n"]) {
         const btn = document.createElement("button");
         btn.className = "promo-btn";
-        btn.innerHTML = Pieces.svg(t, color) + `<span>${Pieces.TITLES[t]}</span>`;
+        let art = Pieces.svg(t, color);
+        try { art = `<img src="${Board3D.portrait(t, color, 160)}" alt="">`; } catch (e) {}      // the drawn icon is the fallback
+        btn.innerHTML = art + `<span>${Pieces.NAMES[color + t]}</span>`;
         btn.addEventListener("click", () => { overlay.remove(); resolve(t); });
         row.appendChild(btn);
       }

@@ -53,14 +53,14 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
 
 ## Piece guide
 
-| Chess piece | In this realm |
-|---|---|
-| Pawn | Footman |
-| Knight | Knight (armored warhorse) |
-| Bishop | Battlemage |
-| Rook | Tower Golem |
-| Queen | Sorceress-Queen |
-| King | High King |
+| Chess piece | Ivory Order | Obsidian Legion |
+|---|---|---|
+| Pawn | Halberdier | Legionnaire |
+| Knight | Phoenix | Wyvern |
+| Bishop | Archmage | Pyromancer |
+| Rook | Treant | Golem |
+| Queen | Seraph | Nyx |
+| King | High King | Vampire Lord |
 
 ## Project layout
 
