@@ -35,6 +35,18 @@ const Sound = (() => {
   // clip, and a short synthetic reverb so they sit in a space instead of
   // sounding like bare beeps.
   let bus = null, wet = null, white = null;
+
+  // The noise those are made of takes a moment to roll, so it is ready before the
+  // first tap needs it: two sides of a fading echo, and two seconds of white noise.
+  function roll(rate) {
+    const len = Math.floor(rate * 1.4), echo = [0, 1].map(() => new Float32Array(len)), hiss = new Float32Array(rate * 2);
+    for (const d of echo) for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+    for (let i = 0; i < hiss.length; i++) hiss[i] = Math.random() * 2 - 1;
+    return { rate, echo, hiss };
+  }
+  let rolled = null;
+  const prepare = () => { if (!rolled && !bus) rolled = roll(48000); };
+
   function out() {
     const c = ctx;
     if (bus && bus.context === c) return bus;
@@ -43,21 +55,19 @@ const Sound = (() => {
     comp.connect(c.destination);
     bus = c.createGain();
     bus.connect(comp);
+    const { echo, hiss } = rolled && rolled.rate === c.sampleRate ? rolled : roll(c.sampleRate);
+    rolled = null;
     // reverb: decaying noise as the impulse response
-    const len = Math.floor(c.sampleRate * 1.4), ir = c.createBuffer(2, len, c.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
-    }
+    const ir = c.createBuffer(2, echo[0].length, c.sampleRate);
+    echo.forEach((d, ch) => ir.getChannelData(ch).set(d));
     const conv = c.createConvolver();
     conv.buffer = ir;
     wet = c.createGain();
     wet.gain.value = 0.22;
     bus.connect(conv).connect(wet).connect(comp);
-    // two seconds of white noise, shared by every noisy sound
-    white = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-    const w = white.getChannelData(0);
-    for (let i = 0; i < w.length; i++) w[i] = Math.random() * 2 - 1;
+    // white noise, shared by every noisy sound
+    white = c.createBuffer(1, hiss.length, c.sampleRate);
+    white.getChannelData(0).set(hiss);
     return bus;
   }
 
@@ -175,6 +185,7 @@ const Sound = (() => {
   }
 
   return {
+    prepare,
     get muted() { return muted; },
     setMuted(m) {
       muted = m;

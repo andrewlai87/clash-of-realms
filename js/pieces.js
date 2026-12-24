@@ -17,6 +17,9 @@ const Pieces = (() => {
     wp: "Halberdier (Pawn)", wn: "Phoenix (Knight)", wb: "Archmage (Bishop)", wr: "Treant (Rook)", wq: "Seraph (Queen)", wk: "High King",
     bp: "Legionnaire (Pawn)", bn: "Wyvern (Knight)", bb: "Pyromancer (Bishop)", br: "Golem (Rook)", bq: "Nyx (Queen)", bk: "Vampire Lord (King)",
   };
+  // ready-made pictures of the 3D figures (made by tools/portraits/make.js)
+  const portrait = (type, color) => `assets/portraits/${color}${type}-1.jpg`;
+
   const FACTIONS = { w: "Ivory Order", b: "Obsidian Legion" };
 
   function palette(color) {
@@ -269,5 +272,5 @@ const Pieces = (() => {
       `</g></svg>`;
   }
 
-  return { svg, TITLES, NAMES, FACTIONS, palette };
+  return { svg, portrait, TITLES, NAMES, FACTIONS, palette };
 })();

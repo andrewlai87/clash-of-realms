@@ -31,6 +31,7 @@ const CODE = [
   "js/quests/mating.js",
   "js/quests/ideas.js",
   "js/quests/realms.js",
+  "js/progress.js",
   "js/quests/quests.js",
   "js3d/tween3d.js",
   "js3d/gfx3d.js",
@@ -43,6 +44,8 @@ const CODE = [
 ];
 
 const ASSETS = [
+  "assets/portraits/wp-1.jpg", "assets/portraits/wn-1.jpg", "assets/portraits/wb-1.jpg", "assets/portraits/wr-1.jpg", "assets/portraits/wq-1.jpg", "assets/portraits/wk-1.jpg",
+  "assets/portraits/bp-1.jpg", "assets/portraits/bn-1.jpg", "assets/portraits/bb-1.jpg", "assets/portraits/br-1.jpg", "assets/portraits/bq-1.jpg", "assets/portraits/bk-1.jpg",
   "js3d/vendor/three.min.js",
   "js3d/vendor/GLTFLoader.js",
   "js3d/vendor/SkeletonUtils.js",
@@ -50,16 +53,16 @@ const ASSETS = [
   "js3d/vendor/CopyShader.js",
   "js3d/vendor/LuminosityHighPassShader.js",
   "js3d/vendor/UnrealBloomPass.js",
-  "assets/textures/oak_veneer_01_diff.jpg",
-  "assets/textures/oak_veneer_01_nor_gl.jpg",
-  "assets/textures/oak_veneer_01_arm.jpg",
-  "assets/textures/dark_wood_diff.jpg",
-  "assets/textures/dark_wood_nor_gl.jpg",
-  "assets/textures/dark_wood_arm.jpg",
+  "assets/textures/oak_veneer_01_diff.webp",
+  "assets/textures/oak_veneer_01_nor_gl.webp",
+  "assets/textures/oak_veneer_01_arm.webp",
+  "assets/textures/dark_wood_diff.webp",
+  "assets/textures/dark_wood_nor_gl.webp",
+  "assets/textures/dark_wood_arm.webp",
   "assets/textures/meadow_diff.jpg",
-  "assets/textures/monastery_stone_floor_diff.jpg",
-  "assets/textures/monastery_stone_floor_nor_gl.jpg",
-  "assets/textures/monastery_stone_floor_arm.jpg",
+  "assets/textures/monastery_stone_floor_diff.webp",
+  "assets/textures/monastery_stone_floor_nor_gl.webp",
+  "assets/textures/monastery_stone_floor_arm.webp",
   "assets/scenery/two-realms.jpg",
   "assets/icons/icon-180.png",
   "assets/icons/icon-192.png",
@@ -72,10 +75,10 @@ const ASSETS = [
   "assets/models/mx/maria.glb",
   "assets/models/mx/wings.glb",
   "assets/models/mx/paladin.glb",
-  "assets/models/mx/wyvern.glb",
+  "assets/models/mx/wyvern-2.glb",
   "assets/models/mx/shadowmage.glb",
   "assets/models/mx/golem.glb",
-  "assets/models/mx/nyx.glb",
+  "assets/models/mx/nyx-2.glb",
   "assets/models/mx/vampire.glb",
   "assets/models/mx/anim_slash.glb",
   "assets/models/mx/anim_idle.glb",
@@ -111,8 +114,15 @@ self.addEventListener("activate", e => {
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== STORE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
+      .then(tidy)
   );
 });
+
+// let go of models and pictures that have since been replaced
+async function tidy() {
+  const store = await caches.open(STORE), keep = new Set(ASSETS.map(u => new URL(u, self.registration.scope).href));
+  for (const r of await store.keys()) if (!keep.has(r.url)) await store.delete(r);
+}
 
 const DEV = self.location.hostname === "localhost";
 

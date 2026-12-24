@@ -13,6 +13,14 @@
   <link rel="apple-touch-icon" href="assets/icons/icon-180.png">
   <link rel="stylesheet" href="css/style.css">
   <link rel="icon" href="assets/icons/icon-192.png">
+  <script>
+    // first visit: the faces on the welcome screen go to the front of the queue
+    if (!localStorage.getItem("cor-game-v1")) for (const c of "wb") for (const p of "pnbrqk") {
+      const i = new Image();
+      i.fetchPriority = "high";
+      i.src = `assets/portraits/${c}${p}-1.jpg`;
+    }
+  </script>
 </head>
 <body>
 
@@ -30,6 +38,7 @@
   <!-- everything that floats over the battlefield -->
   <div id="hud">
     <button class="pad pad-gold" id="btn-quests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg><span>Quests</span></button>
+    <button class="pad" id="btn-progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h4.4v7.5H4zM9.8 8.5h4.4v12H9.8zM15.6 3.5H20v17h-4.4z"/></svg><span>Progress</span></button>
     <section id="status-panel" aria-live="polite">
       <div id="turn-banner"></div>
       <div id="status-msg"></div>
@@ -38,7 +47,7 @@
     <div id="dock">
       <button class="pad" id="btn-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a6.8 6.8 0 0 0-4 12.3c.8.6 1.2 1.4 1.2 2.2h5.6c0-.8.4-1.6 1.2-2.2a6.8 6.8 0 0 0-4-12.3z"/><path d="M9.6 19.2h4.8M10.5 21.5h3" class="line"/></svg><span>Hint</span></button>
       <button class="pad" id="btn-undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L4 10l5 5M4.5 10H14a5 5 0 0 1 0 10h-3" class="line"/></svg><span>Undo</span></button>
-      <button class="pad" id="btn-flat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z" class="line"/><path d="M4 4h8v8H4zM12 12h8v8h-8z"/></svg><span>Flat</span></button>
+      <button class="pad" id="btn-flat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z" class="line"/><path d="M4 4h8v8H4zM12 12h8v8h-8z"/></svg><span>2D view</span></button>
     </div>
     <section id="quest-panel" hidden></section>
   </div>
@@ -51,11 +60,12 @@
         <button class="btn own-game" id="btn-new">⚔ New Game</button>
         <button class="btn btn-ghost own-game" id="btn-flip">⇅ Turn the board</button>
         <button class="btn btn-ghost" id="btn-view">◎ Straighten the view</button>
+        <button class="btn btn-ghost" id="btn-whos">♞ Who's who?</button>
       </div>
       <div class="toggle-row">
-        <label><input type="checkbox" id="toggle-battles" checked> Battle scenes</label>
-        <label><input type="checkbox" id="toggle-sound" checked> Sound</label>
-        <label><input type="checkbox" id="toggle-gfx" checked> Rich graphics</label>
+        <label><input type="checkbox" id="toggle-battles" checked> <span>Battle scenes<small>Watch the pieces fight</small></span></label>
+        <label><input type="checkbox" id="toggle-sound" checked> <span>Sound<small>Swords, spells and dragons</small></span></label>
+        <label><input type="checkbox" id="toggle-gfx" checked> <span>Rich graphics<small>Turn off if it feels slow</small></span></label>
       </div>
       <section class="own-game" id="fallen-panel">
         <h3>The Fallen</h3>
@@ -84,6 +94,7 @@
   <script src="js/quests/mating.js"></script>
   <script src="js/quests/ideas.js"></script>
   <script src="js/quests/realms.js"></script>
+  <script src="js/progress.js"></script>
   <script src="js3d/vendor/three.min.js"></script>
   <script src="js3d/vendor/GLTFLoader.js"></script>
   <script src="js3d/vendor/SkeletonUtils.js"></script>

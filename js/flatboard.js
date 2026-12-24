@@ -57,7 +57,7 @@ const FlatBoard = (() => {
   function setOn(v) {
     on = v;
     host.hidden = !on;
-    button.querySelector("span").textContent = on ? "3D" : "Flat";
+    button.querySelector("span").textContent = on ? "3D view" : "2D view";
     document.body.classList.toggle("flat", on);
     try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (e) {}
   }

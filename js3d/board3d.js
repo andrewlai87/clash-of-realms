@@ -575,10 +575,9 @@ const Board3D = (() => {
   }
 
   // A still picture of one character, for the quest screens.
-  const portraits = {};
-  function portrait(type, color) { return portraits[color + type] = portraits[color + type] || takePortrait(type, color, 256); }
-
-  function takePortrait(type, color, size) {
+  // Only for making the pictures in assets/portraits (see tools/portraits/make.js):
+  // posing a figure takes far too long to do while somebody waits for a menu.
+  function portrait(type, color, size = 256, { back = 3, look = 0.55, ticks = 80 } = {}) {
     const stage = new THREE.Scene();
     stage.environment = scene.environment;
     const g = Pieces3D.build(type, color);
@@ -588,16 +587,16 @@ const Board3D = (() => {
     key.position.set(2, 3, 4);
     stage.add(key);
     const now = performance.now();
-    for (let i = 0; i < 12; i++) tickPiece(g, now + i * 40, 0.04);
+    for (let i = 0; i < ticks; i++) { tickPiece(g, now + i * 16, 0.016); stage.updateMatrixWorld(true); }       // long enough for cloth to hang
     stage.updateMatrixWorld(true);
     const h = (g.userData.lift || 0) + (g.userData.height || 1.1);
     const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 30);
     cam.layers.enable(1);
-    cam.position.set(0, h * 0.72, g.userData.flyer ? 3.9 : 3.0);
-    cam.lookAt(0, h * (g.userData.flyer ? 0.68 : 0.55), 0);
+    cam.position.set(0, h * 0.72, back);
+    cam.lookAt(0, h * look, 0);
     const rt = new THREE.WebGLRenderTarget(size, size);
     renderer.setRenderTarget(rt);
-    renderer.setClearColor(0x1c1428, 1);
+    renderer.setClearColor(0x4a3c6c, 1);
     renderer.clear();
     renderer.render(stage, cam);
     const px = new Uint8Array(size * size * 4);
@@ -612,7 +611,7 @@ const Board3D = (() => {
       img.data[r * size * 4 + i] = i % 4 === 3 ? 255 : 255 * Math.pow(v / 255, 1 / 2.2);    // linear → screen
     }
     x.putImageData(img, 0, 0);
-    return c.toDataURL("image/png");
+    return c;
   }
 
   function getPiece(sq) { return pieces[sq]; }

@@ -339,6 +339,8 @@ const Pieces3D = (() => {
     wp: ["castleguard", "props", "clips"], wn: ["phoenix"], wb: ["ganfaul", "clips"], wr: ["treeman"], wq: ["maria", "wings", "clips"], wk: ["paladin", "clips"],
     bp: ["paladin", "clips"], bn: ["wyvern"], bb: ["shadowmage"], br: ["golem"], bq: ["nyx", "wings"], bk: ["vampire", "clips"],
   };
+  // a changed model gets a new name, so that kept downloads are replaced
+  const FILE = { wyvern: "wyvern-2", nyx: "nyx-2" };
   const arrived = new Set();
   const ready = (type, color) => arrived.has(color + type);
 
@@ -350,7 +352,7 @@ const Pieces3D = (() => {
     let allThere = !!THREE.GLTFLoader;
     if (!allThere) { for (const [kind] of kinds) arrived.add(kind); return Promise.resolve(false); }
     const loader = new THREE.GLTFLoader();
-    const fetchModel = (file, use, tries = 2) => new Promise((res, rej) => loader.load(DIR + file + ".glb", res, undefined, rej)).then(use).catch(err => {
+    const fetchModel = (file, use, tries = 2) => new Promise((res, rej) => loader.load(DIR + (FILE[file] || file) + ".glb", res, undefined, rej)).then(use).catch(err => {
       if (tries > 1) return fetchModel(file, use, tries - 1);
       console.warn("model load failed:", file, err);
       allThere = false;

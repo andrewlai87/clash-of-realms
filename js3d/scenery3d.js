@@ -127,7 +127,10 @@ const Scenery3D = (() => {
     // a stone terrace under the board
     const paving = gfx.pbr("monastery_stone_floor", { roughness: 1, env: 0.5 });
     growGrass(paving, grass, 0xb8b0c2, 5);
-    const slab = new THREE.Mesh(gfx.remapUV(new THREE.BoxGeometry(12.6, 0.14, 12.6), 3, 3), paving);
+    const block = gfx.remapUV(new THREE.BoxGeometry(12.6, 0.14, 12.6, 1, 1, 21), 3, 3), bp = block.attributes.position;
+    // on the Ivory side it slopes down into the grass, instead of ending in a step
+    for (let i = 0; i < bp.count; i++) bp.setY(i, bp.getY(i) - 0.16 * THREE.MathUtils.smoothstep(bp.getZ(i), 4.8, 6.3));
+    const slab = new THREE.Mesh(block, paving);
     slab.position.y = -0.4;
     slab.receiveShadow = true;
     root.add(slab);

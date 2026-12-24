@@ -48,9 +48,15 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   and sacrifices. *Defense*: spotting the enemy's threat. *Endgame*: pawn endings, and checkmating a lone king against
   a computer that defends perfectly. Each realm has a lesson, guided practice,
   trials that adapt to the player (and bring missed puzzles back days later),
-  and a mixed boss with no clues. Everything is open from the start. No
+  and a mixed boss with no clues. Each step takes a few minutes, and one left
+  midway carries on where it stopped. Everything is open from the start. No
   timers, accounts, or ads; progress stays on the device.
-- **Flat view** — one tap swaps to a top-down board with standard symbols and no
+- **My Progress** — wins, losses and draws against each level (and which wins
+  needed no hints), the last ten battles, quest stars, and which chess ideas are
+  strong or need practice.
+- **A friendly first visit** — a welcome screen introduces both armies while they
+  load; the same Who's Who is always in the Menu.
+- **2D view** — one tap swaps to a top-down board with standard symbols and no
   battle scenes.
 - **Fantasy piece art** — every piece is hand-drawn SVG, palette-swapped per
   faction. Promotion and game-over screens are themed to match.
@@ -80,12 +86,14 @@ js/pieces.js    SVG fantasy piece art + faction palettes
 js/battle.js    cinematic capture-battle animations
 js/sound.js     WebAudio sound effects
 js/app.js       UI wiring: board, input, game flow, modals
+js/progress.js the My Progress screen and the record of wins
 js/flatboard.js top-down board with standard chess symbols
 js/quests/      the campaign: realms.js (story and lessons), ideas.js (what each
                 idea says and shows), quest flow, tactic detection, puzzle sets,
                 mating.js (exact solver for lone-king endgames)
 js3d/           the 3D game (app3d.js runs it; questfx3d.js draws the quest magic)
 tools/puzzles/  rebuilds the puzzle sets from the Lichess database
+tools/portraits/ takes the small pictures of the pieces used in menus and quests
 tools/scenery/  blends the photographs behind the board into one landscape
 ```
 
@@ -126,4 +134,5 @@ Models were decimated, rescaled and in places repainted or re-dressed in Blender
 
 Players keep `assets/` across updates, so give a changed file a **new name**
 (and list it in `sw.js`). `tools/models/slim.py` removes data a `.glb` doesn't
-use, without touching how it looks.
+use, without touching how it looks, and `tools/models/webp.py` packs its pictures
+smaller at the same size and sharpness.

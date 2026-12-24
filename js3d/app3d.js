@@ -11,7 +11,7 @@
 
   const state = {
     mode: "ai",
-    aiLevel: "knight",
+    aiLevel: "manatarms",
     playerColor: "w",
     battles: true,
     selected: null,
@@ -19,14 +19,12 @@
     lastMove: null,
     busy: false,
     over: false,
+    helps: 0,           // hints and undos in this battle
+    counted: false,     // has this battle been added to My Progress?
     hint: null,         // { from, to } drawn as green rings
     mark: null,         // a chess idea lit up on the board (see js/quests/ideas.js)
   };
-  // the computer's strengths, weakest first: [id, face, name, how hard]
-  const LEVELS = [
-    ["squire", "wp", "Squire", "Beginner"], ["manatarms", "bp", "Man-at-Arms", "Easy"], ["knight", "wk", "Knight", "Medium"],
-    ["champion", "br", "Champion", "Hard"], ["warlord", "bk", "Warlord", "Expert"], ["archmage", "wb", "Archmage", "Master"],
-  ];
+  const LEVELS = Progress.LEVELS;
   let assembled = false;           // have all the pieces arrived?
   let epoch = 0;        // bumped whenever the position is replaced, so stale AI replies are dropped
 
@@ -117,6 +115,8 @@
 
   // ---------- input ----------
 
+  let refused = false;             // the words on show say why a piece can't move
+
   function onSquareClick(i) {
     if (!assembled || state.busy || state.over) return;
     if (quest.on) { if (quest.locked || game.turn !== quest.color) return; }
@@ -140,6 +140,12 @@
     if (p && p[0] === game.turn) {
       state.selected = state.selected === i ? null : i;
       if (state.selected != null) Sound.select();
+      if (refused) { refused = false; refreshStatus(); }
+      if (state.selected != null && !state.legal.some(m => m.from === i)) {      // say why nothing lights up
+        statusMsg.textContent = game.inCheck() ? "⚠ Your king is in check! You have to save him first." : `Your ${Pieces.NAMES[p]} has nowhere to go right now.`;
+        refused = true;
+        state.selected = null;
+      }
     } else {
       state.selected = null;
     }
@@ -180,6 +186,7 @@
     thinking(false);
     if (state.busy || !move) return;
     state.selected = null;
+    state.helps++;
     state.hint = move;
     refreshMarkers();
     const foe = move.flags === "ep" ? Engine.other(game.turn) + "p" : game.board[move.to];
@@ -264,8 +271,8 @@
     const own = quest.on ? { g: quest.saved.g, over: quest.saved.over } : { g: game, over: state.over };
     if (!fromStart) return;
     const moves = own.over ? [] : own.g.history.map(({ move: m }) => [m.from, m.to, m.promo || 0]);
-    const { mode, aiLevel, playerColor, battles } = state;
-    try { localStorage.setItem(KEPT, JSON.stringify({ mode, aiLevel, playerColor, battles, moves })); } catch (e) {}
+    const { mode, aiLevel, playerColor, battles, helps } = state;
+    try { localStorage.setItem(KEPT, JSON.stringify({ mode, aiLevel, playerColor, battles, helps, moves })); } catch (e) {}
   }
 
   function recall() {
@@ -284,6 +291,7 @@
       }
       if (g.status().over) return;
       Object.assign(game, copyOf(g));
+      state.helps = k.helps || 0;
       if (g.history.length) state.lastMove = g.history[g.history.length - 1].move;
     } catch (e) { console.warn("saved game:", e); }
   }
@@ -302,9 +310,7 @@
       for (const t of ["q", "r", "b", "n"]) {
         const btn = document.createElement("button");
         btn.className = "promo-btn";
-        let art = Pieces.svg(t, color);
-        art = portrait(t, color) || art;      // the drawn icon is the fallback
-        btn.innerHTML = art + `<span>${Pieces.NAMES[color + t]}</span>`;
+        btn.innerHTML = portrait(t, color) + `<span>${Pieces.NAMES[color + t]}</span>`;
         btn.addEventListener("click", () => { overlay.remove(); resolve(t); });
         row.appendChild(btn);
       }
@@ -319,11 +325,16 @@
   function endGame(st) {
     state.over = true;
     refreshMarkers();
-    let title, sub;
+    let title, sub, tally = "";
+    if (fromStart) {
+      const drawn = st.reason !== "checkmate", me = state.mode === "ai" ? state.playerColor : "w";
+      tally = Progress.add({ mode: state.mode, level: state.aiLevel, color: state.playerColor, end: drawn ? 2 : st.result === me ? 0 : 1, moves: Math.ceil(game.history.length / 2), own: !state.helps });
+      state.counted = true;
+    }
     if (st.reason === "checkmate") {
       title = st.result === "w" ? "The Ivory Order Triumphs!" : "The Obsidian Legion Triumphs!";
-      sub = "Checkmate — the enemy king has fallen.";
       const humanWon = state.mode !== "ai" || st.result === state.playerColor;
+      sub = state.mode !== "ai" ? "Checkmate!" : humanWon ? "Checkmate! You won the battle." : "Checkmate. This time your king has fallen.";
       humanWon ? Sound.fanfare() : Sound.defeat();
     } else {
       title = "An Uneasy Truce";
@@ -341,8 +352,8 @@
     const box = document.createElement("div");
     box.className = "modal gameover-modal";
     const crown = st.reason === "checkmate"
-      ? Pieces.svg("k", st.result) : Pieces.svg("k", "w") + Pieces.svg("k", "b");
-    box.innerHTML = `<div class="go-art">${crown}</div><h2>${title}</h2><p>${sub}</p>`;
+      ? portrait("k", st.result) : portrait("k", "w") + portrait("k", "b");
+    box.innerHTML = `<div class="go-art">${crown}</div><h2>${title}</h2><p>${sub}</p>${tally ? `<p class="go-tally">${tally}</p>` : ""}`;
     const btns = document.createElement("div");
     btns.className = "go-btns";
     const again = document.createElement("button");
@@ -353,7 +364,11 @@
     view.className = "btn btn-ghost";
     view.textContent = "View Board";
     view.addEventListener("click", () => overlay.remove());
-    btns.append(again, view);
+    const log = document.createElement("button");
+    log.className = "btn btn-ghost";
+    log.textContent = "My Progress";
+    log.addEventListener("click", () => Progress.show("battles"));
+    btns.append(again, log, view);
     box.appendChild(btns);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
@@ -379,11 +394,13 @@
     document.getElementById("gameover-overlay")?.remove();
     game.load(Engine.START_FEN);
     fromStart = true;
+    state.helps = 0;
+    state.counted = false;
     state.selected = null;
     state.lastMove = null;
     state.busy = false;
+    state.over ? Board3D.fullSync(game) : Board3D.syncTo(game);
     state.over = false;
-    Board3D.fullSync(game);
     faceFrom(state.mode === "ai" ? state.playerColor : "w");
     refreshMarkers();
     renderCaptured();
@@ -402,12 +419,15 @@
     if (state.mode === "ai" && state.playerColor === "b" && game.history.length === 1) return;     // only the enemy has moved
     clearHint();
     document.getElementById("gameover-overlay")?.remove();
+    const fallen = state.over;       // somebody's king is on the ground
     state.over = false;
+    if (state.counted) { Progress.takeBack(); state.counted = false; }
+    state.helps++;
     game.undo();
     if (state.mode === "ai" && game.turn !== state.playerColor && game.history.length) game.undo();
     state.lastMove = game.history.length ? game.history[game.history.length - 1].move : null;
     state.selected = null;
-    Board3D.fullSync(game);
+    fallen ? Board3D.fullSync(game) : Board3D.syncTo(game);
     refreshMarkers();
     renderCaptured();
     refreshStatus();
@@ -427,9 +447,7 @@
   // ---------- New Game ----------
   // Nothing about the game on the board changes until Start is pressed.
 
-  function portrait(type, color) {
-    try { return `<img src="${Board3D.portrait(type, color)}" alt="">`; } catch (e) { return ""; }
-  }
+  const portrait = (type, color) => `<img src="${Pieces.portrait(type, color)}" alt="">`;
 
   function closeSetup() { const s = $("setup-overlay"); if (s) s.remove(); }
 
@@ -469,6 +487,50 @@
     document.body.appendChild(overlay);
   }
 
+  // ---------- who's who, and the first visit ----------
+
+  const roll = () => `<div class="whos">${["w", "b"].map(c => `
+      <h3>${factionName(c)}</h3><div class="whos-row">${[..."pnbrqk"].map(t => {
+        const [who, piece] = Pieces.NAMES[c + t].split(" (");
+        return `<figure>${portrait(t, c)}<figcaption><strong>${piece ? piece.slice(0, -1) : "King"}</strong>${who}</figcaption></figure>`;
+      }).join("")}</div>`).join("")}</div>`;
+
+  function openWhos() {
+    closeMenu();
+    const box = Quests.open("whos-sheet", `<button class="q-close" aria-label="Close">✕</button><h2>Who's Who</h2>
+      <p>They look different, but every piece moves the way it always does in chess.</p>${roll()}`);
+    box.querySelector(".q-close").addEventListener("click", Quests.close);
+  }
+  $("btn-whos").addEventListener("click", openWhos);
+
+  // Shown once, while the armies are still arriving.
+  function welcome() {
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.id = "welcome";
+    overlay.innerHTML = `<div class="modal sheet whos-sheet" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <h2 id="welcome-title">Welcome, General!</h2>
+      <p>It's chess, but the pieces come alive. Meet your armies:</p>${roll()}
+      <p class="welcome-how"><b>To move:</b> tap a piece, then tap a glowing spot.</p>
+      <div class="go-btns"><button class="btn" data-go="play">⚔ Play a game</button><button class="btn" data-go="learn">★ Learn a trick</button></div>
+      <p class="welcome-wait" role="status"></p></div>`;
+    document.body.classList.add("welcoming");
+    document.body.appendChild(overlay);
+    const go = [...overlay.querySelectorAll("[data-go]")], wait = overlay.querySelector(".welcome-wait");
+    const ready = () => { for (const b of go) b.disabled = false; wait.textContent = ""; };
+    for (const b of go) {
+      b.disabled = true;
+      b.addEventListener("click", () => {
+        overlay.remove();
+        document.body.classList.remove("welcoming");
+        keep();                         // so this isn't shown again
+        b.dataset.go === "play" ? openSetup() : Quests.openRealm(REALMS[0]);
+      });
+    }
+    window.addEventListener("armies-ready", ready, { once: true });
+    return (done, total) => { wait.textContent = `The armies are on their way… ${done} of ${total}`; };
+  }
+
   $("btn-new").addEventListener("click", openSetup);
   $("orbit-hint").addEventListener("animationend", e => e.target.remove());       // said once is enough
   $("btn-undo").addEventListener("click", undo);
@@ -505,7 +567,7 @@
     },
 
     // give the board back, exactly as it was
-    async exit() {
+    async exit(note) {
       if (!quest.on) return;
       Battle3D.skip();
       await acting;
@@ -519,7 +581,7 @@
       faceFrom(state.mode === "ai" ? state.playerColor : "w");
       refreshMarkers();
       renderCaptured();
-      refreshStatus();
+      refreshStatus(note);
     },
 
     async load(fen, color) {
@@ -555,10 +617,10 @@
   window.debugState = () => ({ turn: game.turn, busy: state.busy, over: state.over });
   window.debugBoard = () => game.board.map((p, i) => p ? `${i}:${p}` : null).filter(Boolean).join(" ");
   window.debugClick = sq => onSquareClick(sq);
-  window.debugLoad = fen => {
+  window.debugLoad = (fen, count) => {
     epoch++;
     clearHint();
-    fromStart = false;
+    fromStart = !!count;
     game.load(fen);
     state.selected = null;
     state.lastMove = null;
@@ -570,15 +632,20 @@
     refreshStatus();
   };
 
+  let newcomer = false;
+  try { newcomer = !localStorage.getItem(KEPT) && !localStorage.getItem("cor-quests-v1"); } catch (e) {}
   recall();
+  const arriving = newcomer ? welcome() : null;
   $("toggle-battles").checked = state.battles;
   layout();
   faceFrom(state.mode === "ai" ? state.playerColor : "w");
   refreshStatus("Summoning the armies…");
   // pieces take their squares as they arrive; play starts when all are here
+  setTimeout(Sound.prepare, 0);        // while the armies download
   Pieces3D.load((done, total) => {
     Board3D.syncTo(game);
     if (done < total) refreshStatus(`Summoning the armies… ${done} of ${total}`);
+    if (arriving && done < total) arriving(done, total);
   }).then(ok => {
     if (!ok) console.warn("Some characters are unavailable — using built-in pieces.");
     assembled = true;

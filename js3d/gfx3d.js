@@ -57,7 +57,7 @@ const Gfx3D = (() => {
     const dot = document.createElement("canvas");
     dot.width = dot.height = 1;
     const x = dot.getContext("2d");
-    x.fillStyle = PLAIN[file.replace(".jpg", "")] || "#808080";
+    x.fillStyle = PLAIN[file.replace(/\.\w+$/, "")] || "#808080";
     x.fillRect(0, 0, 1, 1);
     t.image = dot;
     t.needsUpdate = true;
@@ -70,9 +70,9 @@ const Gfx3D = (() => {
   // one PBR material from a Poly Haven set (diffuse + GL normal + AO/rough/metal)
   function pbr(id, opts = {}) {
     return new THREE.MeshStandardMaterial({
-      map: tex(id + "_diff.jpg", true),
-      normalMap: tex(id + "_nor_gl.jpg", false),
-      roughnessMap: tex(id + "_arm.jpg", false),
+      map: tex(id + "_diff.webp", true),
+      normalMap: tex(id + "_nor_gl.webp", false),
+      roughnessMap: tex(id + "_arm.webp", false),
       color: opts.color ?? 0xffffff,
       roughness: opts.roughness ?? 1,
       metalness: 0,
