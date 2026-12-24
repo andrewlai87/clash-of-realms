@@ -9,7 +9,7 @@ const port = process.argv[2] ? +process.argv[2] : 4173;
 const MIME = {
   ".html": "text/html", ".js": "application/javascript", ".css": "text/css",
   ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".bin": "application/octet-stream",
-  ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json",
 };
 
 http.createServer((req, res) => {
