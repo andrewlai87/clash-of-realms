@@ -431,7 +431,7 @@ const Pieces3D = (() => {
       add(c, cone(0.03, 0.09, 6), goldMat(P.trim), Math.cos(a) * r * 0.82, 0.12, Math.sin(a) * r * 0.82);
     }
     add(c, sph(0.035, 6), glowMat(P.glow), 0, 0.05, -r * 0.95);
-    return c;
+    return Gfx3D.fuse(c);
   }
 
   // a king's crown: tall points, a jewelled band, and arches closing over an orb
@@ -471,7 +471,7 @@ const Pieces3D = (() => {
     } else {
       add(c, sph(0.026, 10), gem(0xff1a2a), 0, 0.05, -r * 1.04);
     }
-    return c;
+    return Gfx3D.fuse(c);
   }
 
   let softTex = null;
@@ -1069,7 +1069,7 @@ const Pieces3D = (() => {
     add(g, plate([[2, -13], [18, -27], [32, -10, 32, 0], [32, 10, 18, 27], [2, 13]], 1.4), steel, 0, 187, 0);
     add(g, plate([[-2, 8], [-21, 1], [-14, -3, -2, -7]], 1.4), steel, 0, 189, 0);
     g.traverse(o => { if (o.isMesh) o.receiveShadow = false; });
-    return g;
+    return Gfx3D.fuse(g);
   }
 
   // a small round buckler; its face looks along +y
@@ -1082,7 +1082,7 @@ const Pieces3D = (() => {
     add(g, new THREE.TorusGeometry(14.5, 1.1, 8, 28), gold, 0, 0.4, 0, Math.PI / 2);
     const boss = add(g, sph(4.4, 12), gold, 0, 2.4, 0);
     boss.scale.y = 0.8;
-    return g;
+    return Gfx3D.fuse(g);
   }
 
   // The halberd stands upright in his fist, butt on the ground, whatever the
@@ -1906,6 +1906,41 @@ const Pieces3D = (() => {
   }
 
   function build(type, color) {
+    return trim(assemble(type, color));
+  }
+
+  // Same figure, less work to draw.
+  function trim(g) {
+    // a stand lies flat on the board, so its shadow is never seen
+    for (const o of g.children) if (o.isMesh && o.geometry.type === "CylinderGeometry" && o.position.y < 0.05) o.castShadow = false;
+    // each mesh of a model arrives with its own copy of the skeleton: share one
+    const seen = [];
+    g.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const a = o.skeleton;
+      const twin = seen.find(b => b.bones.length === a.bones.length && b.bones.every((x, i) => x === a.bones[i]) &&
+        b.boneInverses.every((m, i) => m.elements.every((e, k) => Math.abs(e - a.boneInverses[i].elements[k]) < 1e-5)));
+      if (twin) o.skeleton = twin; else seen.push(a);
+    });
+    // skip figures the camera can't see. A posed figure strays from its model's
+    // own bounds, so test a roomy sphere around where it stands instead.
+    const h = g.userData.height || 1.2, reach = g.userData.flyer || g.userData.type === "q" ? 2.4 : 1.8;
+    const at = new THREE.Vector3(), inv = new THREE.Matrix4(), root = new THREE.Matrix4();
+    g.updateMatrixWorld(true);
+    root.copy(g.matrixWorld).invert();
+    g.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const rel = inv.multiplyMatrices(root, o.matrixWorld);
+      const r = Math.max(reach, h * 1.3) / Math.max(1e-6, rel.getMaxScaleOnAxis());
+      const old = o.geometry.userData.roomy;
+      at.set(0, (g.userData.lift || 0) + h * 0.5, 0).applyMatrix4(rel.invert());
+      if (!old || r > old) { o.geometry.boundingSphere = new THREE.Sphere(at.clone(), r); o.geometry.userData.roomy = r; }
+      o.frustumCulled = true;
+    });
+    return g;
+  }
+
+  function assemble(type, color) {
     const mount = buildPhoenix(type, color) || buildMount(type, color) || buildHeavy(type, color) || buildFireMage(type, color) || buildNyx(type, color);
     if (mount) return mount;
     const g = buildMixamo(type, color) || (type !== "r" && modelsReady && buildSkinned(type, color));

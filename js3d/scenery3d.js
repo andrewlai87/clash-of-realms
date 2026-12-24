@@ -146,9 +146,10 @@ const Scenery3D = (() => {
     for (const [x, y, z] of [[0.4, top, 2.6], [-5.6, 9.0, 0], [5.6, 8.8, 0]]) {
       put(g, new THREE.CylinderGeometry(0.03, 0.03, 1.2, 5), wall, x, y + 0.5, z);
       const f = put(g, new THREE.PlaneGeometry(0.9, 0.4), flag, x + 0.47, y + 0.9, z);
+      f.userData.moves = true;
       tickers.push(s => { f.rotation.y = Math.sin(s * 1.7 + x) * 0.35; });
     }
-    root.add(g);
+    root.add(Gfx3D.fuse(g));
   }
 
   // the Obsidian fortress: black spires with red windows, and a volcano behind
@@ -166,7 +167,7 @@ const Scenery3D = (() => {
     put(g, new THREE.PlaneGeometry(1.1, 1.6), glow(0xff3a10, 1.8), 0, 0.85, 0.72);            // gate
     spire(0, -1.5, 1.6, 11.5); spire(-2.6, -1, 1.1, 8.2, 0.06); spire(2.8, -1.2, 1.2, 8.8, -0.07);
     spire(-5.4, 0, 0.9, 6.0, 0.1); spire(5.6, 0, 0.9, 6.4, -0.1); spire(-1.3, 0.2, 0.7, 5.2); spire(1.5, 0.3, 0.7, 5.6);
-    root.add(g);
+    root.add(Gfx3D.fuse(g));
     // volcano
     const v = new THREE.Group();
     v.position.set(-13, -0.5, -33);
@@ -293,6 +294,7 @@ const Scenery3D = (() => {
     buildCastle();
     buildFortress();
     buildProps(gfx);
+    gfx.fuse(root);
     buildDrift();
     root.visible = enabled;
   }

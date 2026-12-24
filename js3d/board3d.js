@@ -12,6 +12,8 @@ const Board3D = (() => {
   let lookTarget = new THREE.Vector3(0, 0.2, 0);
   const orbit = { theta: 0, phi: 0.98, radius: 11.6 };
   let cinematic = false;
+  let covered = false;       // the flat view is on top
+  let sun = null;            // the light that casts shadows
   let shakeAmp = 0;
 
   const tiles = [];
@@ -46,7 +48,6 @@ const Board3D = (() => {
 
     if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
     renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputEncoding = THREE.sRGBEncoding;
@@ -68,6 +69,8 @@ const Board3D = (() => {
     camera.layers.enable(1);     // see Gfx3D: things on layer 1 are drawn but cast no ambient shadow
     Gfx3D.init(renderer, scene, camera, { hideInDepth: [markerGroup, statusGroup] });
     buildLights();
+    Tune3D.init(applyQuality);
+    applyQuality();
     buildBoard();
     buildSurroundings();
 
@@ -76,7 +79,7 @@ const Board3D = (() => {
     window.addEventListener("resize", resize);
 
     let last = performance.now();
-    let lastFrameAt = 0;
+    let lastFrameAt = 0, frameNo = 0;
     let dof = 0;                // battle close-ups ease into depth of field
     const safeFrame = () => {
       try {
@@ -123,8 +126,67 @@ const Board3D = (() => {
         shakeAmp = 0;
       }
       dof += ((cinematic ? 1 : 0) - dof) * Math.min(1, dt * 5);
+      if (covered) return;                         // the flat view hides all this: don't draw it
+      Tune3D.frame(rawDt * 1000, now);
+      shineGlows();
+      const every = Gfx3D.rich ? Tune3D.step.shadowEvery : Math.max(2, Tune3D.step.shadowEvery);
+      if (every > 1 && frameNo++ % every === 0) renderer.shadowMap.needsUpdate = true;
       Gfx3D.render(dof, camera.position.distanceTo(lookTarget));
     }
+  }
+
+  // how sharply to draw, and how often to redraw shadows
+  function applyQuality() {
+    const { scale, spare, shadowEvery } = Tune3D.step;
+    const cap = Gfx3D.rich ? 2 : 1.5;                    // "off" is a genuinely lighter picture
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap) * scale);
+    Gfx3D.setSpare(spare);
+    renderer.shadowMap.autoUpdate = Gfx3D.rich && shadowEvery === 1;
+    renderer.shadowMap.needsUpdate = true;
+    const size = Gfx3D.rich && !spare ? 2048 : 1024;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
+    if (container.clientWidth) resize();
+  }
+
+  function setRichGraphics(on) {
+    const rich = Gfx3D.setRich(on);
+    Tune3D.reset();                                       // applies the new quality too
+    return rich;
+  }
+
+  // ---------- battle lights ----------
+  // Three.js rebuilds every lit shader when the number of lights changes, which
+  // froze the game for seconds in the middle of a spell. So two lights are
+  // always in the scene, dark, and effects take turns with them: glow() hands
+  // out a stand-in to add, move, dim and remove like a real light, and each
+  // frame the brightest stand-ins are lit for real.
+  const lamps = [];
+  let glows = [];
+
+  function glow(hex, intensity, distance) {
+    const g = new THREE.Object3D();
+    Object.assign(g, { color: new THREE.Color(hex), intensity, distance, lit: false, born: performance.now() });
+    glows.push(g);
+    return g;
+  }
+
+  function shineGlows() {
+    if (glows.length) {
+      const now = performance.now();
+      glows = glows.filter(g => { if (g.parent) g.lit = true; return g.parent || (!g.lit && now - g.born < 10000); });
+      glows.sort((a, b) => (b.parent ? b.intensity : -1) - (a.parent ? a.intensity : -1));
+    }
+    lamps.forEach((l, i) => {
+      const g = glows[i];
+      if (!g || !g.parent) { l.intensity = 0; return; }
+      l.position.copy(g.position);
+      l.color.copy(g.color);
+      l.intensity = g.intensity;
+      l.distance = g.distance;
+    });
   }
 
   function resize() {
@@ -147,6 +209,8 @@ const Board3D = (() => {
     key.shadow.bias = -0.0015;
     key.shadow.normalBias = 0.02;
     scene.add(key);
+    sun = key;
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffffff, 0, 7); lamps.push(l); scene.add(l); }
     const fill = new THREE.DirectionalLight(0x9aa0d8, 0.2);
     fill.position.set(-6, 5, -5);
     scene.add(fill);
@@ -160,6 +224,10 @@ const Board3D = (() => {
     const matLight = Gfx3D.pbr("oak_veneer_01", { color: 0xf2dfc0, roughness: 0.55, normal: 0.6 });
     const matDark = Gfx3D.pbr("dark_wood", { color: 0xa98672, roughness: 0.62, normal: 0.6, env: 0.7 });
     const tileGeo = new THREE.BoxGeometry(0.98, 0.14, 0.98);
+    // 64 separate squares to tap, but drawn as two
+    const touch = new THREE.Group(), drawn = new THREE.Group(), edge = new THREE.Group();
+    touch.visible = false;
+    scene.add(edge);
     for (let i = 0; i < 64; i++) {
       const r = i >> 3, c = i & 7;
       const light = ((r + c) & 1) === 0;
@@ -169,8 +237,10 @@ const Board3D = (() => {
       t.receiveShadow = true;
       t.userData.sq = i;
       tiles.push(t);
-      scene.add(t);
+      touch.add(t);
+      drawn.add(t.clone());
     }
+    scene.add(touch, Gfx3D.fuse(drawn));
     // wooden frame, grain running along each rail
     const wood = Gfx3D.pbr("dark_wood", { color: 0x6b4a3a, roughness: 0.72, normal: 0.8, env: 0.6 });
     const frameLong = Gfx3D.remapUV(new THREE.BoxGeometry(9.2, 0.22, 0.6), 2.4, 0.16);
@@ -180,7 +250,7 @@ const Board3D = (() => {
       m.position.set(x, -0.05, z);
       m.receiveShadow = true;
       m.castShadow = true;
-      scene.add(m);
+      edge.add(m);
     }
     const plinthGeo = Gfx3D.remapUV(new THREE.BoxGeometry(9.6, 0.3, 9.6), 2.5, 2.5);
     const plinth = new THREE.Mesh(plinthGeo, Gfx3D.pbr("dark_wood", { color: 0x3e2a20, roughness: 0.85, env: 0.5 }));
@@ -195,8 +265,9 @@ const Board3D = (() => {
     for (const [g, x, z] of [[trimGeoL, 0, 4.06], [trimGeoL, 0, -4.06], [trimGeoS, 4.06, 0], [trimGeoS, -4.06, 0]]) {
       const m = new THREE.Mesh(g, trimMat);
       m.position.set(x, 0.07, z);
-      scene.add(m);
+      edge.add(m);
     }
+    Gfx3D.fuse(edge);
   }
 
   function buildSurroundings() {
@@ -321,9 +392,9 @@ const Board3D = (() => {
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects([...tiles, ...piecesGroup.children], true);
     for (const h of hits) {
-      let o = h.object;
-      while (o && o.userData.sq === undefined) o = o.parent;
-      if (o && o.userData.sq !== undefined) {
+      let o = h.object, seen = o.visible;          // rays also hit hidden things, such as an effect waiting its turn
+      while (o && o.userData.sq === undefined) { o = o.parent; seen = seen && !!o && o.visible; }
+      if (o && seen) {
         if (onSquareClick) onSquareClick(o.userData.sq);
         return;
       }
@@ -348,7 +419,7 @@ const Board3D = (() => {
   }
 
   function fullSync(game) {
-    for (let i = 0; i < 64; i++) if (pieces[i]) { piecesGroup.remove(pieces[i]); pieces[i] = null; }
+    for (let i = 0; i < 64; i++) if (pieces[i]) { retire(pieces[i]); pieces[i] = null; }
     for (let i = 0; i < 64; i++) {
       const p = game.board[i];
       if (p) addPiece(p[1], p[0], i);
@@ -374,7 +445,13 @@ const Board3D = (() => {
       pieces[i] = g;
       place(g, i);
     }
-    for (const g of spare) piecesGroup.remove(g);
+    spare.forEach(retire);
+  }
+
+  // take a figure away for good, and free the texture that posed it
+  function retire(g) {
+    piecesGroup.remove(g);
+    g.traverse(o => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
   }
 
   function place(g, sq) {
@@ -503,7 +580,7 @@ const Board3D = (() => {
   }
 
   function flashAt(pos, hex, intensity = 8, ms = 420) {
-    const l = new THREE.PointLight(hex, intensity, 7);
+    const l = glow(hex, intensity, 7);
     l.position.set(pos.x, 0.9, pos.z);
     scene.add(l);
     const s = { i: intensity };
@@ -887,7 +964,8 @@ const Board3D = (() => {
     spawnBurst, dustRing, shake, trackAnim, untrackAnim,
     addEffect: fn => { effects.push(fn); },
     cinematicTo, cinematicRestore, flipCamera, setHome, onSkip,
-    setRichGraphics: on => Gfx3D.setRich(on),
+    setRichGraphics, glow,
+    setCovered: on => { covered = on; },
     setScenery: on => Scenery3D.setEnabled(on),
     worldX, worldZ, factionYaw, yawFor,
     get camera() { return camera; },

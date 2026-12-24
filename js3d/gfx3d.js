@@ -13,6 +13,7 @@ const Gfx3D = (() => {
 
   let renderer, scene, camera;
   let rich = false, supported = false;
+  let spare = false;         // Tune3D: leave out soft shading, glow and blur
   let sceneRT, depthRT, aoRT, postRT;
   let aoQuad, combineQuad, finalQuad, bloom;
   let depthOverride;
@@ -55,6 +56,55 @@ const Gfx3D = (() => {
     }
     uv.needsUpdate = true;
     return geo;
+  }
+
+  // ---------- fewer draw calls ----------
+
+  // Weld a group's small static parts into one mesh per material, so a crown of
+  // twenty cones and gems costs three draws instead of twenty. Parts that move
+  // on their own opt out with userData.moves.
+  function fuse(parent) {
+    const look = m => m.isMeshStandardMaterial && !m.map && !m.normalMap && !m.transparent
+      ? [m.color.getHex(), m.emissive.getHex(), m.emissiveIntensity, m.roughness, m.metalness, m.flatShading, m.side, m.envMapIntensity].join()
+      : m.uuid;
+    const sets = new Map();
+    for (const o of parent.children) {
+      if (!o.isMesh || o.isSkinnedMesh || o.children.length || o.userData.moves || Array.isArray(o.material)) continue;
+      if (o.geometry.attributes.color || !o.geometry.attributes.normal || !o.geometry.attributes.uv) continue;
+      const key = [look(o.material), o.castShadow, o.receiveShadow, o.layers.mask, o.renderOrder].join("|");
+      if (!sets.has(key)) sets.set(key, []);
+      sets.get(key).push(o);
+    }
+    const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+    for (const parts of sets.values()) {
+      if (parts.length < 2) continue;
+      const pos = [], nor = [], uv = [], idx = [];
+      for (const o of parts) {
+        const at = o.geometry.attributes, first = pos.length / 3;
+        o.updateMatrix();
+        nm.getNormalMatrix(o.matrix);
+        for (let i = 0; i < at.position.count; i++) {
+          v.fromBufferAttribute(at.position, i).applyMatrix4(o.matrix); pos.push(v.x, v.y, v.z);
+          v.fromBufferAttribute(at.normal, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
+          uv.push(at.uv.getX(i), at.uv.getY(i));
+        }
+        const ix = o.geometry.index, n = ix ? ix.count : at.position.count;
+        for (let i = 0; i < n; i++) idx.push(first + (ix ? ix.getX(i) : i));
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, parts[0].material);
+      m.castShadow = parts[0].castShadow;
+      m.receiveShadow = parts[0].receiveShadow;
+      m.layers.mask = parts[0].layers.mask;
+      m.renderOrder = parts[0].renderOrder;
+      parent.remove(...parts);
+      parent.add(m);
+    }
+    return parent;
   }
 
   // ---------- image-based lighting ----------
@@ -298,16 +348,25 @@ const Gfx3D = (() => {
       // 1. beauty (HDR, multisampled)
       renderer.setRenderTarget(sceneRT);
       renderer.render(scene, camera);
+      if (spare) {                                    // a struggling device: skip shading extras, keep the look
+        finalQuad.material.uniforms.tDiffuse.value = sceneRT.texture;
+        finalQuad.material.uniforms.uDof.value = 0;
+        renderer.setRenderTarget(null);
+        finalQuad.render(renderer);
+        return;
+      }
+      finalQuad.material.uniforms.tDiffuse.value = postRT.texture;
       // 2. depth-only prepass at half resolution
       const vis = hideInDepth.map(g => g.visible);
       hideInDepth.forEach(g => { g.visible = false; });
       scene.overrideMaterial = depthOverride;
+      const auto = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       renderer.setRenderTarget(depthRT);
       camera.layers.disable(1);                       // layer 1: light and haze, which occlude nothing
       renderer.render(scene, camera);
       camera.layers.enable(1);
-      renderer.shadowMap.autoUpdate = true;
+      renderer.shadowMap.autoUpdate = auto;
       scene.overrideMaterial = null;
       hideInDepth.forEach((g, i) => { g.visible = vis[i]; });
       // 3. ambient occlusion
@@ -340,7 +399,9 @@ const Gfx3D = (() => {
   }
 
   return {
-    init, resize, render, setRich, pbr, remapUV,
+    init, resize, render, setRich, pbr, remapUV, fuse,
+    setSpare: on => { spare = !!on; },
+    get spare() { return spare; },
     get rich() { return rich; },
     get supported() { return supported; },
   };

@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION whenever cached assets must be invalidated.
  */
-const VERSION = "cor-v14";
+const VERSION = "cor-v15";
 
 const CODE = [
   ".",
@@ -32,7 +32,7 @@ const CODE = [
   "js3d/gfx3d.js",
   "js3d/scenery3d.js",
   "js3d/pieces3d.js",
-  "js3d/board3d.js",
+  "js3d/tune3d.js", "js3d/board3d.js",
   "js3d/battle3d.js",
   "js3d/questfx3d.js",
   "js3d/app3d.js",

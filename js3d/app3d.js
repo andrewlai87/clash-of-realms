@@ -35,8 +35,10 @@
   Board3D.init(document.getElementById("board3d"), onSquareClick);
   FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, () => {
     if (FlatBoard.on) Battle3D.skip();       // switching to the flat view ends a fight in progress
+    Board3D.setCovered(FlatBoard.on);
     refreshMarkers();
   });
+  Board3D.setCovered(FlatBoard.on);
 
   // ---------- status / trays ----------
 

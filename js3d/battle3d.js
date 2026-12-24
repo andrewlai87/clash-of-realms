@@ -111,7 +111,7 @@ const Battle3D = (() => {
 
   function flashLight(pos, hex, intensity, ms, range = 7) {
     if (skipped) return;
-    const l = new THREE.PointLight(hex, intensity, range);
+    const l = Board3D.glow(hex, intensity, range);
     l.position.copy(pos);
     Board3D.scene.add(l);
     const s = { i: intensity };
@@ -263,7 +263,7 @@ const Battle3D = (() => {
     const orb = new THREE.Group();
     const halo = blot(0x5a1fd0, 1, 0.55), heart = blot(0xe9d8ff, 1.8, 0.9);
     orb.add(halo, heart);
-    const light = new THREE.PointLight(hex, 0, 7);
+    const light = Board3D.glow(hex, 0, 7);
     if (!skipped) Board3D.scene.add(orb, light);
     let size = 0, acc = 0, last = performance.now();
     const feed = o => {
@@ -380,7 +380,7 @@ const Battle3D = (() => {
     const halo = glowMesh(new THREE.IcosahedronGeometry(0.2, 2), hex, 1.6, 0.6);
     ball.add(halo);
     ball.position.copy(start);
-    const light = new THREE.PointLight(hex, 0, 6);
+    const light = Board3D.glow(hex, 0, 6);
     if (!skipped) Board3D.scene.add(ball, light);
     const g = { k: 0.1 };
     await tw(g, { k: 1 }, {
@@ -459,7 +459,7 @@ const Battle3D = (() => {
     wave.position.copy(start);
     wave.lookAt(end);
     wave.rotateZ(-0.5);
-    const light = new THREE.PointLight(hex, 3, 5);
+    const light = Board3D.glow(hex, 3, 5);
     if (!skipped) Board3D.scene.add(wave, light);
     Sound.clang();
     const s = { t: 0 };
@@ -622,7 +622,7 @@ const Battle3D = (() => {
     ]);
     Sound.dragonBreath(1.25);
     const target = hitPoint(def), mouth = new THREE.Vector3();
-    const light = new THREE.PointLight(0xff6a1e, 0, 8);
+    const light = Board3D.glow(0xff6a1e, 0, 8);
     light.position.copy(target);
     if (!skipped) Board3D.scene.add(light);
     scorch(def.position);
