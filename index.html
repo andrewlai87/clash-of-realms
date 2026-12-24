@@ -128,7 +128,8 @@
     // Offline support — only registers on secure origins (https / localhost).
     if ("serviceWorker" in navigator &&
         (location.protocol === "https:" || location.hostname === "localhost")) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+      // after the armies: saving files for later must not slow down getting them now
+      addEventListener("armies-ready", () => navigator.serviceWorker.register("sw.js").catch(() => {}), { once: true });
     }
     // Touch devices get touch wording in the hint.
     if (window.matchMedia && matchMedia("(pointer: coarse)").matches) {

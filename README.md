@@ -116,3 +116,9 @@ Character models and animations:
 - Earlier low-poly characters — [KayKit](https://kaylousberg.com) (CC0)
 
 Models were decimated, rescaled and in places repainted or re-dressed in Blender (see `tools/blender/`).
+
+## Changing a model or picture
+
+Players keep `assets/` across updates, so give a changed file a **new name**
+(and list it in `sw.js`). `tools/models/slim.py` removes data a `.glb` doesn't
+use, without touching how it looks.

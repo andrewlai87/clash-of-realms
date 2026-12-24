@@ -84,8 +84,10 @@
 
   // ---------- input ----------
 
+  let assembled = false;           // have all the pieces arrived?
+
   function onSquareClick(i) {
-    if (state.busy || state.over) return;
+    if (!assembled || state.busy || state.over) return;
     if (quest.on) { if (quest.locked || game.turn !== quest.color) return; }
     else if (state.mode === "ai" && game.turn !== state.playerColor) return;
     const p = game.board[i];
@@ -335,6 +337,7 @@
   $("level-select").addEventListener("change", e => { state.aiLevel = e.target.value; });
   $("color-select").addEventListener("change", e => { state.playerColor = e.target.value; newGame(); });
   $("btn-new").addEventListener("click", newGame);
+  for (const id of ["mode-select", "color-select", "btn-new"]) $(id).disabled = true;      // until the armies are here
   $("btn-undo").addEventListener("click", undo);
   $("btn-flip").addEventListener("click", () => { Board3D.flipCamera(); FlatBoard.flip(); });
   $("btn-hint").addEventListener("click", showHint);
@@ -434,9 +437,15 @@
   };
 
   refreshStatus("Summoning the armies…");
-  Pieces3D.load().then(ok => {
-    if (!ok) console.warn("Character models unavailable — using built-in pieces.");
-    Board3D.fullSync(game);
+  // pieces take their squares as they arrive; play starts when all are here
+  Pieces3D.load((done, total) => {
+    Board3D.syncTo(game);
+    if (done < total) refreshStatus(`Summoning the armies… ${done} of ${total}`);
+  }).then(ok => {
+    if (!ok) console.warn("Some characters are unavailable — using built-in pieces.");
+    assembled = true;
+    for (const id of ["mode-select", "color-select", "btn-new"]) $(id).disabled = false;
+    Board3D.syncTo(game);
     refreshMarkers();
     renderCaptured();
     refreshStatus();

@@ -24,8 +24,23 @@ const Gfx3D = (() => {
 
   const texLoader = new THREE.TextureLoader();
 
+  // each picture's average colour stands in until it has downloaded, so the
+  // board is there from the start and simply gains its grain
+  const PLAIN = {
+    dark_wood_diff: "#5c2b17", dark_wood_nor_gl: "#7f7fff", dark_wood_arm: "#f5a101",
+    oak_veneer_01_diff: "#a17e57", oak_veneer_01_nor_gl: "#7f7fff", oak_veneer_01_arm: "#fa8803",
+    monastery_stone_floor_diff: "#655647", monastery_stone_floor_nor_gl: "#7f7fff", monastery_stone_floor_arm: "#e7d501",
+  };
+
   function tex(file, srgb) {
-    const t = texLoader.load("assets/textures/" + file);
+    const t = texLoader.load("assets/textures/" + file, () => t.dispose());      // let go of the stand-in's slot
+    const dot = document.createElement("canvas");
+    dot.width = dot.height = 1;
+    const x = dot.getContext("2d");
+    x.fillStyle = PLAIN[file.replace(".jpg", "")] || "#808080";
+    x.fillRect(0, 0, 1, 1);
+    t.image = dot;
+    t.needsUpdate = true;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (srgb) t.encoding = THREE.sRGBEncoding;
     t.anisotropy = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;

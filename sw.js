@@ -4,9 +4,9 @@
  * sw.js — offline support for Clash of Realms.
  * Strategy: network-first for code (index/css/js — always fresh when online),
  * cache-first for the big immutable assets (models, vendor libs, icons).
- * Bump VERSION whenever cached assets must be invalidated.
+ * Bump VERSION with each release of the code.
  */
-const VERSION = "cor-v16";
+const VERSION = "cor-v17";
 
 const CODE = [
   ".",
@@ -58,31 +58,53 @@ const ASSETS = [
   "assets/icons/icon-180.png",
   "assets/icons/icon-192.png",
   "assets/icons/icon-512.png",
-  "assets/models/Barbarian.glb",
-  "assets/models/Knight.glb",
-  "assets/models/Mage.glb",
-  "assets/models/Rogue.glb",
-  "assets/models/Skeleton_Warrior.glb",
-  "assets/models/Skeleton_Mage.glb",
-  "assets/models/Skeleton_Minion.glb",
-  "assets/models/Skeleton_Rogue.glb",
-  "assets/models/Skeleton_Blade.gltf",
-  "assets/models/Skeleton_Blade.bin",
-  "assets/models/Skeleton_Staff.gltf",
-  "assets/models/Skeleton_Staff.bin",
-  "assets/models/skeleton_texture.png",
+  "assets/models/mx/castleguard.glb",
+  "assets/models/mx/props.glb",
+  "assets/models/mx/phoenix.glb",
+  "assets/models/mx/ganfaul.glb",
+  "assets/models/mx/treeman.glb",
+  "assets/models/mx/maria.glb",
+  "assets/models/mx/wings.glb",
+  "assets/models/mx/paladin.glb",
+  "assets/models/mx/skeletonzombie.glb",
+  "assets/models/mx/wyvern.glb",
+  "assets/models/mx/shadowmage.glb",
+  "assets/models/mx/golem.glb",
+  "assets/models/mx/nyx.glb",
+  "assets/models/mx/vampire.glb",
+  "assets/models/mx/anim_slash.glb",
+  "assets/models/mx/anim_idle.glb",
+  "assets/models/mx/anim_walk.glb",
+  "assets/models/mx/anim_run.glb",
+  "assets/models/mx/anim_hit.glb",
+  "assets/models/mx/anim_death.glb",
+  "assets/models/mx/anim_victory.glb",
+  "assets/models/mx/anim_cast.glb",
+  "assets/models/mx/anim_jump.glb",
 ];
 
+// Models, pictures and libraries live in their own store, which updates to the
+// game leave alone: nobody downloads the armies twice. To change one of these
+// files, give it a new name.
+const STORE = "cor-assets-1";
+
 self.addEventListener("install", e => {
-  e.waitUntil(
-    caches.open(VERSION).then(cache => cache.addAll([...CODE.map(u => new Request(u, { cache: "reload" })), ...ASSETS])).then(() => self.skipWaiting())
-  );
+  e.waitUntil((async () => {
+    const store = await caches.open(STORE);
+    await Promise.all(ASSETS.map(async u => {
+      const have = await caches.match(u);          // from this store, or from a version before it existed
+      if (have) return store.put(u, have);
+      return store.add(u).catch(() => {});         // a miss is fetched, and kept, when it's next needed
+    }));
+    await (await caches.open(VERSION)).addAll(CODE.map(u => new Request(u, { cache: "reload" })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== STORE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -104,7 +126,7 @@ self.addEventListener("fetch", e => {
       caches.match(req).then(hit => hit || fetch(req).then(resp => {
         if (resp.ok) {            // never cache a 404 or server error
           const copy = resp.clone();
-          caches.open(VERSION).then(c => c.put(req, copy));
+          caches.open(STORE).then(c => c.put(req, copy));
         }
         return resp;
       }))

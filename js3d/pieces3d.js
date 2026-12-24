@@ -330,93 +330,48 @@ const Pieces3D = (() => {
     return g;
   }
 
-  // ================= rigged KayKit characters =================
-  // Ivory Order = Adventurers pack, Obsidian Legion = Skeletons pack.
-  // Rooks stay procedural stone golems on both sides (no golem in the packs,
-  // and a "constructed" piece among the living reads well).
+  // ================= loading the characters =================
+  // What each kind of piece is made from. A kind is ready the moment its own
+  // files are in, so the board fills up as they arrive instead of all at once.
 
-  const MODELS = {};       // name -> {scene, animations}
-  const WEAPONS = {};      // name -> scene (non-skinned accessory)
-  let modelsReady = false;
-
-  const CHAR_FILES = {
-    Knight: "assets/models/Knight.glb",
-    Barbarian: "assets/models/Barbarian.glb",
-    Mage: "assets/models/Mage.glb",
-    Rogue: "assets/models/Rogue.glb",
-    Skeleton_Warrior: "assets/models/Skeleton_Warrior.glb",
-    Skeleton_Mage: "assets/models/Skeleton_Mage.glb",
-    Skeleton_Minion: "assets/models/Skeleton_Minion.glb",
-    Skeleton_Rogue: "assets/models/Skeleton_Rogue.glb",
+  const DIR = "assets/models/mx/";
+  const NEEDS = {
+    wp: ["castleguard", "props", "clips"], wn: ["phoenix"], wb: ["ganfaul", "clips"], wr: ["treeman"], wq: ["maria", "wings", "clips"], wk: ["paladin", "clips"],
+    bp: ["skeletonzombie", "props", "clips"], bn: ["wyvern"], bb: ["shadowmage"], br: ["golem"], bq: ["nyx", "wings"], bk: ["vampire", "clips"],
   };
-  const WEAPON_FILES = {
-    blade: "assets/models/Skeleton_Blade.gltf",
-    staff: "assets/models/Skeleton_Staff.gltf",
-  };
+  const arrived = new Set();
+  const ready = (type, color) => arrived.has(color + type);
 
-  // every optional gear mesh per model; build() hides these, then shows cfg.show
-  const GEAR = {
-    Knight: ["1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Round_Shield", "Spike_Shield", "1H_Sword", "2H_Sword", "Knight_Helmet", "Knight_Cape"],
-    Barbarian: ["1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "2H_Axe", "Mug", "Barbarian_Hat", "Barbarian_Cape"],
-    Mage: ["Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff", "Mage_Hat", "Mage_Cape"],
-    Rogue: ["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Knife", "Throwable", "Rogue_Cape"],
-    Skeleton_Warrior: ["Skeleton_Warrior_Helmet", "Skeleton_Warrior_Cloak"],
-    Skeleton_Mage: ["Skeleton_Mage_Hat"],
-    Skeleton_Minion: ["Skeleton_Minion_Cloak"],
-    Skeleton_Rogue: ["Skeleton_Rogue_Hood", "Skeleton_Rogue_Cape"],
-  };
-
-  // role config: which character, which gear, which attack clip
-  const ROLE = {
-    w: {
-      p: { model: "Knight", show: ["1H_Sword", "Badge_Shield", "Knight_Helmet"], attack: "1H_Melee_Attack_Slice_Diagonal", scale: 0.42 },
-      n: { model: "Barbarian", show: ["2H_Axe", "Barbarian_Hat", "Barbarian_Cape"], attack: "2H_Melee_Attack_Spin", scale: 0.46 },
-      b: { model: "Mage", show: ["2H_Staff", "Mage_Hat"], attack: "Spellcast_Shoot", scale: 0.45 },
-      q: { model: "Rogue", show: ["Rogue_Cape"], crown: true, attack: "Spellcast_Shoot", scale: 0.48 },
-      k: { model: "Knight", show: ["2H_Sword", "Knight_Cape"], crown: true, attack: "2H_Melee_Attack_Slice", scale: 0.52 },
-    },
-    b: {
-      p: { model: "Skeleton_Minion", show: [], attack: "Unarmed_Melee_Attack_Punch_A", scale: 0.42 },
-      n: { model: "Skeleton_Warrior", show: ["Skeleton_Warrior_Helmet"], weapon: "blade", attack: "1H_Melee_Attack_Chop", scale: 0.46 },
-      b: { model: "Skeleton_Mage", show: ["Skeleton_Mage_Hat"], weapon: "staff", attack: "Spellcast_Shoot", scale: 0.45 },
-      q: { model: "Skeleton_Rogue", show: ["Skeleton_Rogue_Hood", "Skeleton_Rogue_Cape"], crown: true, attack: "Spellcast_Shoot", scale: 0.48 },
-      k: { model: "Skeleton_Warrior", show: ["Skeleton_Warrior_Cloak"], weapon: "blade", crown: true, attack: "1H_Melee_Attack_Slice_Diagonal", scale: 0.52 },
-    },
-  };
-
-  function load() {
-    if (!THREE.GLTFLoader) return Promise.resolve(false);
+  // Calls onArrival(done, total) each time another kind of piece can be built.
+  // Resolves when all have; false if any file never came (that piece is then
+  // built from simple shapes).
+  function load(onArrival) {
+    const kinds = Object.entries(NEEDS);
+    let allThere = !!THREE.GLTFLoader;
+    if (!allThere) { for (const [kind] of kinds) arrived.add(kind); return Promise.resolve(false); }
     const loader = new THREE.GLTFLoader();
-    const one = (url, cb) => new Promise(res =>
-      loader.load(url, g => { cb(g); res(true); }, undefined, err => {
-        console.warn("model load failed:", url, err);
-        res(false);
-      }));
-    const quiet = (url, cb) => new Promise(res =>
-      loader.load(url, g => { cb(g); res(true); }, undefined, () => res(false)));
-    const jobs = [
-      ...Object.entries(MX_FILES).map(([n, u]) => quiet(u, g => { MX[n] = g; })),
-      quiet(MOUNT_FILE, g => { mountSrc = g; }),
-      quiet(PHX_FILE, g => { phxSrc = g; }),
-      quiet("assets/models/mx/props.glb", g => { armsSrc = g; }),
-      quiet(MAGE_FILE, g => { mageSrc = g; }),
-      quiet(WINGS_FILE, g => { prepWings(g); }),
-      quiet(NYX_FILE, g => { nyxSrc = g; }),
-      ...Object.entries(HEAVY).map(([c, cfg]) => quiet(cfg.file, g => { heavySrc[c] = g; })),
-      ...Object.entries(MX_ANIMS).map(([n, u]) => quiet(u, g => {
-        const clip = g.animations[0];
-        if (!clip) return;
-        clip.name = n;
-        const hips = g.scene.getObjectByName(HIPS);
-        MX_SRC[n] = { clip, rest: hips ? hips.position.toArray() : [0, 1, 0] };
-      })),
-      ...Object.entries(CHAR_FILES).map(([n, u]) => one(u, g => { MODELS[n] = g; })),
-      ...Object.entries(WEAPON_FILES).map(([n, u]) => one(u, g => { WEAPONS[n] = g.scene; })),
-    ];
-    return Promise.all(jobs).then(oks => {
-      modelsReady = Object.keys(MODELS).length === Object.keys(CHAR_FILES).length;
-      return modelsReady;
+    const fetchModel = (file, use, tries = 2) => new Promise((res, rej) => loader.load(DIR + file + ".glb", res, undefined, rej)).then(use).catch(err => {
+      if (tries > 1) return fetchModel(file, use, tries - 1);
+      console.warn("model load failed:", file, err);
+      allThere = false;
     });
+    const special = {
+      wyvern: g => { mountSrc = g; }, phoenix: g => { phxSrc = g; }, props: g => { armsSrc = g; }, shadowmage: g => { mageSrc = g; },
+      wings: g => { prepWings(g); }, nyx: g => { nyxSrc = g; }, treeman: g => { heavySrc.w = g; }, golem: g => { heavySrc.b = g; },
+    };
+    const jobs = {
+      clips: Promise.all(Object.entries(MX_ANIMS).map(([name, file]) => fetchModel(file, g => {
+        const clip = g.animations[0], hips = g.scene.getObjectByName(HIPS);
+        if (!clip) return;
+        clip.name = name;
+        MX_SRC[name] = { clip, rest: hips ? hips.position.toArray() : [0, 1, 0] };
+      }))),
+    };
+    for (const [, files] of kinds) for (const f of files) if (!jobs[f]) jobs[f] = fetchModel(f, special[f] || (g => { MX[f] = g; }));
+    return Promise.all(kinds.map(([kind, files]) => Promise.all(files.map(f => jobs[f])).then(() => {
+      arrived.add(kind);
+      if (onArrival) onArrival(arrived.size, kinds.length);
+    }))).then(() => allThere);
   }
 
   // small gold crown built from primitives, attached to the head bone
@@ -767,46 +722,6 @@ const Pieces3D = (() => {
     g.userData.postAnimate();
   }
 
-  function buildSkinned(type, color) {
-    const cfg = ROLE[color] && ROLE[color][type];
-    if (!cfg || !MODELS[cfg.model]) return null;
-    const src = MODELS[cfg.model];
-    const char = THREE.SkeletonUtils.clone(src.scene);
-    char.traverse(o => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-        o.frustumCulled = false;
-        o.material = o.material.clone();   // per-piece materials so hit-flashes don't leak
-      }
-    });
-    // gear visibility
-    for (const name of GEAR[cfg.model] || []) {
-      const n = char.getObjectByName(name);
-      if (n) n.visible = cfg.show.includes(name);
-    }
-    // crown on the head bone (sized for the rig's local space)
-    if (cfg.crown) {
-      const headBone = char.getObjectByName("head");
-      if (headBone) {
-        const crown = makeCrown(color, type === "k");
-        crown.scale.setScalar(2.6);
-        crown.position.y = 0.88;   // chibi heads are huge; clear the scalp
-        headBone.add(crown);
-      }
-    }
-    // skeleton weapons attach to the right hand slot
-    if (cfg.weapon && WEAPONS[cfg.weapon]) {
-      const slot = char.getObjectByName("handslot.r");
-      if (slot) {
-        const w = WEAPONS[cfg.weapon].clone(true);
-        w.traverse(o => { if (o.isMesh) o.castShadow = true; });
-        slot.add(w);
-      }
-    }
-    return rigUp(char, src.animations, type, color, cfg.scale, cfg.attack, 1.9 * cfg.scale);
-  }
-
   // wrap a rigged character with a mixer and the play/playOnce helpers the
   // board and battle code drive
   function rigUp(char, clips, type, color, scale, attack, height) {
@@ -863,28 +778,22 @@ const Pieces3D = (() => {
     return g;
   }
 
-  // ================= realistic characters (Mixamo trial) =================
-  // Optional: used only for the roles listed in MX_ROLE, and only when the
-  // converted files are present; otherwise the KayKit role is used.
+  // ================= human characters (Mixamo) =================
 
   const MX = {};          // model name -> gltf
   let armsSrc = null;     // sword + shield props (assets/models/mx/props.glb)
   const MX_SRC = {};      // clip name -> { clip, hipY }
-  const MX_NAMES = ["paladin", "maria", "ganfaul", "knight", "uriel", "castleguard",
-    "warrok", "nightshade", "maw", "vampire", "mutant", "skeletonzombie"];
-  const MX_FILES = {};
-  for (const n of MX_NAMES) MX_FILES[n] = "assets/models/mx/" + n + ".glb";
-  // game clip name -> animation file (missing ones are simply skipped)
+  // game clip name -> animation file
   const MX_ANIMS = {
-    Slash: "assets/models/mx/anim_slash.glb",
-    Idle: "assets/models/mx/anim_idle.glb",
-    Walking_A: "assets/models/mx/anim_walk.glb",
-    Running_A: "assets/models/mx/anim_run.glb",
-    Hit_A: "assets/models/mx/anim_hit.glb",
-    Death_A: "assets/models/mx/anim_death.glb",
-    Cheer: "assets/models/mx/anim_victory.glb",
-    Spellcast_Shoot: "assets/models/mx/anim_cast.glb",
-    Jump_Full_Long: "assets/models/mx/anim_jump.glb",
+    Slash: "anim_slash",
+    Idle: "anim_idle",
+    Walking_A: "anim_walk",
+    Running_A: "anim_run",
+    Hit_A: "anim_hit",
+    Death_A: "anim_death",
+    Cheer: "anim_victory",
+    Spellcast_Shoot: "anim_cast",
+    Jump_Full_Long: "anim_jump",
   };
   // locomotion clips carry forward root motion; the board moves the piece
   // itself, so these are pinned in place
@@ -895,16 +804,10 @@ const Pieces3D = (() => {
       k: { model: "paladin", h: 1.42, crown: true, royal: true, metal: 0.4, rough: 0.34, tint: 1 },
       q: { model: "maria", h: 1.32, seraph: true },
       b: { model: "ganfaul", h: 1.25, prop: "staff", archmage: true },
-      n: { model: "knight", h: 1.25, prop: "sword" },
-      r: { model: "uriel", h: 1.3, metal: 0.8, rough: 0.4, prop: "sword" },
       p: { model: "castleguard", h: 0.98, arms: true, shieldOut: 9, halberd: true },
     },
     b: {
       k: { model: "vampire", h: 1.4, crown: true, crownY: 0.1 },
-      q: { model: "nightshade", h: 1.32, crown: true },
-      b: { model: "maw", h: 1.27, efreet: true },
-      n: { model: "vampire", h: 1.25 },
-      r: { model: "mutant", h: 1.34 },
       p: { model: "skeletonzombie", h: 1.05, arms: "rusted", shieldOut: 6 },
     },
   };
@@ -1241,7 +1144,6 @@ const Pieces3D = (() => {
       }
     }
     const g = rigUp(char, clips, type, color, scale, "Slash", cfg.h);
-    if (cfg.efreet) makeEfreet(g, char, cfg.h);
     if (cfg.seraph) makeSeraph(g, char, hipLen, cfg.h);
     if (cfg.archmage) makeArchmage(g, char, hipLen, cfg.h);
     if (cfg.halberd) makeHalberdier(g, char);
@@ -1256,7 +1158,6 @@ const Pieces3D = (() => {
   // ================= flying mounts: the knights =================
   // Knights are winged drakes: they stand on their square, and fly to move
   // or attack, which is why they alone can pass over other pieces.
-  const MOUNT_FILE = "assets/models/mx/wyvern.glb";
   const MOUNT_CLIPS = { Idle: "metarig|idol", Fly: "metarig|flaping", Jump_Full_Long: "metarig|flaping" };
   let mountSrc = null;       // loaded gltf
   let mountBox = null;       // idle-pose bounds in the model's own units
@@ -1384,8 +1285,6 @@ const Pieces3D = (() => {
   // ================= the queens: a seraph and a goddess of night =================
   // The most powerful piece never walks. Both queens float above their
   // square on feathered wings, ringed by an aura, and glide when they move.
-  const WINGS_FILE = "assets/models/mx/wings.glb";
-  const NYX_FILE = "assets/models/mx/nyx.glb";
   let wingsProto = null, nyxSrc = null;
 
   // split the wing model into two halves that hinge at the spine
@@ -1664,7 +1563,6 @@ const Pieces3D = (() => {
   // so everything he does is layered on in code: he hovers in a vortex of
   // flame, his cloak stirs, fire burns in his hands, and he raises an arm
   // to cast. He teleports instead of walking.
-  const MAGE_FILE = "assets/models/mx/shadowmage.glb";
   let mageSrc = null;
 
   function buildFireMage(type, color) {
@@ -1736,7 +1634,6 @@ const Pieces3D = (() => {
   // A firebird in white and gold. It never lands: it hovers over its square
   // on slow wingbeats, trailing flame, dives burning onto its prey, and
   // burns down to ash when it is taken.
-  const PHX_FILE = "assets/models/mx/phoenix.glb";
   let phxSrc = null;
   const phxMaps = {};
 
@@ -1849,8 +1746,8 @@ const Pieces3D = (() => {
   // Obsidian fields a molten rock golem, Ivory an ancient tree giant.
   // Both files are pre-normalised (1 unit tall, feet at the origin).
   const HEAVY = {
-    w: { file: "assets/models/mx/treeman.glb", h: 1.7, pale: true },
-    b: { file: "assets/models/mx/golem.glb", h: 1.4 },
+    w: { h: 1.7, pale: true },
+    b: { h: 1.4 },
   };
   const heavySrc = {};
   const heavyMaps = {};
@@ -1958,10 +1855,8 @@ const Pieces3D = (() => {
   function assemble(type, color) {
     const mount = buildPhoenix(type, color) || buildMount(type, color) || buildHeavy(type, color) || buildFireMage(type, color) || buildNyx(type, color);
     if (mount) return mount;
-    const g = buildMixamo(type, color) || (type !== "r" && modelsReady && buildSkinned(type, color));
-    if (g) return g;
-    return buildProcedural(type, color);
+    return buildMixamo(type, color) || buildProcedural(type, color);
   }
 
-  return { build, palette, load, get modelsReady() { return modelsReady; } };
+  return { build, palette, load, ready };
 })();

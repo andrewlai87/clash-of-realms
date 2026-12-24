@@ -404,6 +404,7 @@ const Board3D = (() => {
   // ---------- pieces ----------
 
   function addPiece(type, color, sq) {
+    if (!Pieces3D.ready(type, color)) return null;      // still downloading: syncTo adds it when it's here
     const g = Pieces3D.build(type, color);
     g.position.set(worldX(sq), 0, worldZ(sq));
     g.userData.sq = sq;
