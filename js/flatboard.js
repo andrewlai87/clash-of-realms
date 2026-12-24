@@ -84,6 +84,7 @@ const FlatBoard = (() => {
       }
       if (view.hint && (view.hint.from === sq || view.hint.to === sq)) html += `<i class="marker marker-hint"></i>`;
       if (mark.rings.includes(sq)) html += `<i class="marker marker-ring"></i>`;
+      if (mark.cells.includes(sq)) html = `<i class="marker marker-box"></i>` + html;
       if (mark.walls.includes(sq)) html += `<i class="marker marker-wall"></i>`;
       if (x === 0) html += `<b class="coord coord-rank">${8 - (sq >> 3)}</b>`;
       if (y === 7) html += `<b class="coord coord-file">${"abcdefgh"[sq & 7]}</b>`;
@@ -93,12 +94,17 @@ const FlatBoard = (() => {
     art.innerHTML = mark.arrows.map(([a, b]) => arrow(cellOf(a), cellOf(b))).join("");
   }
 
-  // an idea's mark, as arrows, ringed squares and walls
+  // an idea's mark, as arrows, ringed squares, walls and glowing cells
   function drawn(m) {
-    if (!m) return { arrows: [], rings: [], walls: [] };
-    if (m.type === "fork") return { arrows: m.to.map(t => [m.from, t]), rings: m.to, walls: [] };
-    if (m.type === "pin") return { arrows: [[m.by, m.behind]], rings: [m.pinned], walls: [] };
-    return { arrows: m.by == null ? [] : [[m.by, m.king]], rings: [m.king], walls: m.walls };
+    const d = { arrows: [], rings: [], walls: [], cells: [] };
+    if (!m) return d;
+    if (m.type === "fork") return { ...d, arrows: m.to.map(t => [m.from, t]), rings: m.to };
+    if (m.type === "pin") return { ...d, arrows: [[m.by, m.behind]], rings: [m.pinned] };
+    if (m.type === "threat") return { ...d, arrows: [[m.from, m.to]], rings: [m.king == null ? m.to : m.king] };
+    if (m.type === "shield") return { ...d, rings: m.on };
+    if (m.type === "march") return { ...d, arrows: m.from == null ? [] : [[m.from, m.to]], rings: [m.to] };
+    if (m.type === "box") return { ...d, cells: m.cells };
+    return { ...d, arrows: m.by == null ? [] : [[m.by, m.king]], rings: [m.king], walls: m.walls };
   }
 
   function arrow(a, b) {

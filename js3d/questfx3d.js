@@ -6,7 +6,11 @@
  *   pin:  lightning passes through the pinned piece to what's behind it, and
  *         glowing chains hold it down
  *   trap: the walls round a king light up; at mate, the Treant's roots close in
- * Also the drifting embers, snow and leaves won by freeing each realm.
+ *   threat: red flame creeps from the attacker toward what it wants
+ *   shield: a dome of pale light over whoever has just been saved
+ *   march: golden sparks run up the road to a pillar of light at its end
+ *   box: walls of moonlight round every square a lone king can reach
+ * Also the drifting embers, snow, leaves and so on won by freeing each realm.
  */
 const QuestFX = (() => {
 
@@ -65,7 +69,7 @@ const QuestFX = (() => {
     const mine = run;
     stage = new THREE.Group();
     Board3D.scene.add(stage);
-    const frame = ({ fork, pin, trap })[mark.type](mark, stage);
+    const frame = ({ fork, pin, trap, threat, shield, march, box })[mark.type](mark, stage);
     let t = 0;
     Board3D.addEffect(dt => {
       if (mine !== run) return false;
@@ -195,6 +199,116 @@ const QuestFX = (() => {
     };
   }
 
+  const BLOOD = [0xff7a3a, 0xff3a1e, 0xe01a14];
+  const GOLD = [0xfff0b0, 0xffd76a, 0xffb52e];
+
+  function threat({ from, to, king }, group) {
+    const A = spot(from, 0.5), B = spot(to, 0.3);
+    const tiles = [from, to].concat(king != null && king !== to ? [king] : []).map((sq, i) => {
+      const m = own(new THREE.PlaneGeometry(0.98, 0.98), glow(0xff2a14, 1.3, 0), group);
+      m.rotation.x = -Math.PI / 2;
+      m.position.copy(spot(sq, 0.095));
+      return { m, k: i ? 0.6 : 0.35 };
+    });
+    let acc = 0;
+    return (dt, t) => {
+      acc += dt;
+      const reach = Math.min(1, t / 0.7), beat = 0.55 + 0.45 * Math.sin(t * 5);       // it throbs, like a warning
+      tiles.forEach(({ m, k }, i) => { m.material.opacity = k * (0.55 + 0.45 * beat) * (i ? Math.max(0, reach * 2 - 1) : 1); });
+      while (acc > 0.0055) {
+        acc -= 0.0055;
+        const u = Math.random() * reach, p = A.clone().lerp(B, u);
+        p.y += Math.sin(u * Math.PI) * 0.3;
+        p.x += (Math.random() - 0.5) * 0.1; p.z += (Math.random() - 0.5) * 0.1;
+        const v = B.clone().sub(A).normalize().multiplyScalar(0.7); v.y += 0.3;
+        puff(p, v, 0.46, 0.5, BLOOD);
+        if (Math.random() < 0.3) ring(from, BLOOD, 0.4);
+        if (reach === 1 && Math.random() < beat * 0.7) { ring(to, BLOOD); if (king != null && king !== to) ring(king, BLOOD); }
+      }
+    };
+  }
+
+  // light gathers at the rim of the dome and all but vanishes in the middle
+  function domeMat(hex) {
+    return new THREE.ShaderMaterial({
+      uniforms: { tint: { value: new THREE.Color(hex) }, on: { value: 0 }, time: { value: 0 } },
+      vertexShader: "varying vec3 n; varying vec3 e; varying float h; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalize(normalMatrix * normal); e = normalize(-p.xyz); h = position.y; gl_Position = projectionMatrix * p; }",
+      fragmentShader: "uniform vec3 tint; uniform float on; uniform float time; varying vec3 n; varying vec3 e; varying float h; void main() { float rim = pow(1.0 - abs(dot(normalize(n), normalize(e))), 2.6); float wave = 0.75 + 0.25 * sin(h * 16.0 - time * 5.0); gl_FragColor = vec4(tint * (rim * 1.1 * wave + 0.035) * on, 1.0); }",
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+  }
+  function shield({ on }, group) {
+    const domes = on.map(sq => {
+      const m = own(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), domeMat(0xffe6a0), group);
+      m.position.copy(spot(sq, 0.08));
+      return { m, sq, h: tall(sq) + 0.22 };
+    });
+    let acc = 0;
+    return (dt, t) => {
+      acc += dt;
+      const k = Math.min(1, t / 0.4), grow = 1 - Math.pow(1 - k, 3);
+      for (const { m, h } of domes) { m.scale.set(0.52 * grow, h * grow, 0.52 * grow); m.material.uniforms.on.value = k; m.material.uniforms.time.value = t; }
+      while (acc > 0.03) { acc -= 0.03; for (const sq of on) ring(sq, GOLD, 0.46); }
+    };
+  }
+
+  function march({ from, to }) {
+    const B = spot(to, 0.12), A = from == null ? B : spot(from, 0.12), rows = from == null ? 0 : Math.round(A.distanceTo(B));
+    let acc = 0;
+    return (dt, t) => {
+      acc += dt;
+      const reach = Math.min(1, t / (0.25 + rows * 0.12));
+      while (acc > 0.012) {
+        acc -= 0.012;
+        if (rows) {
+          const p = A.clone().lerp(B, Math.random() * reach);
+          p.x += (Math.random() - 0.5) * 0.3;
+          puff(p, new THREE.Vector3(0, 0.25, Math.sign(B.z - A.z) * 1.1), 0.2, 0.55, GOLD);
+        }
+        if (reach === 1) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * 0.34;
+          puff(new THREE.Vector3(B.x + Math.cos(a) * r, 0.1, B.z + Math.sin(a) * r), new THREE.Vector3(0, 1.9, 0), 0.24, 0.9, GOLD);
+          if (Math.random() < 0.6) ring(to, GOLD);
+        }
+      }
+    };
+  }
+
+  // bright at the foot, fading to nothing
+  const FADE = (() => {
+    const c = document.createElement("canvas");
+    c.width = 4; c.height = 64;
+    const x = c.getContext("2d"), g = x.createLinearGradient(0, 64, 0, 0);
+    g.addColorStop(0, "rgb(255,255,255)");
+    g.addColorStop(0.25, "rgb(110,110,110)");
+    g.addColorStop(1, "rgb(0,0,0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, 4, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  function box({ cells }, group) {
+    const inside = new Set(cells), floor = glow(0x5f86ff, 1, 0), wall = glow(0xa9c4ff, 1.15, 0);
+    wall.map = FADE;
+    const tile = new THREE.PlaneGeometry(1, 1), side = new THREE.PlaneGeometry(1, 0.62);
+    for (const sq of cells) {
+      const f = own(tile, floor, group), c = spot(sq, 0.09);
+      f.rotation.x = -Math.PI / 2;
+      f.position.copy(c);
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const r = (sq >> 3) + dr, k = (sq & 7) + dc;
+        if (r >= 0 && r < 8 && k >= 0 && k < 8 && inside.has(r * 8 + k)) continue;
+        const w = own(side, wall, group);
+        w.position.set(c.x + dc * 0.5, 0.09 + 0.31, c.z + dr * 0.5);
+        if (dc) w.rotation.y = Math.PI / 2;
+      }
+    }
+    return (dt, t) => {
+      const open = Math.min(1, t / 0.35);
+      floor.opacity = (0.17 + Math.sin(t * 2.2) * 0.03) * open;
+      wall.opacity = (0.5 + Math.sin(t * 2.2) * 0.08) * open;
+    };
+  }
+
   // ---------- prizes: something drifting around the battlefield ----------
 
   const LEAF = (() => {
@@ -209,6 +323,9 @@ const QuestFX = (() => {
     embers: { n: 90, rise: 1, map: TEX, color: 0xffa030, k: 1.6, size: 0.13, sway: 0.12, add: true },
     snow: { n: 150, rise: -1, map: TEX, color: 0xffffff, k: 1.1, size: 0.12, sway: 0.18 },
     leaves: { n: 45, rise: -0.8, map: LEAF, color: 0x9ccf4e, k: 0.9, size: 0.17, sway: 0.5 },
+    fireflies: { n: 60, rise: 0.35, map: TEX, color: 0xc8ff5a, k: 1.7, size: 0.11, sway: 0.45, add: true },
+    blossom: { n: 60, rise: -0.6, map: LEAF, color: 0xffb3cf, k: 1, size: 0.13, sway: 0.55 },
+    starlight: { n: 130, rise: -0.25, map: TEX, color: 0xbfd4ff, k: 1.8, size: 0.075, sway: 0.08, add: true },
   };
   const live = {}, TOP = 3;
 

@@ -3,11 +3,12 @@
 /*
  * realms.js — the campaign as data: each realm's story, lesson, puzzles, boss
  * and prize. quests.js plays them. Lesson steps run in order; `play` makes a
- * move, `mark` lights up an idea ("fork", "trap", or "pin c6").
+ * move (or several), `load` sets up a new position, and `mark` lights up an
+ * idea (see Ideas.markFor).
  */
 const REALMS = [
   {
-    id: "forks", kind: "fork", name: "The Twin Flames", idea: "Forks", teacher: ["n", "w"], who: "Sun Phoenix (Knight)",
+    id: "forks", land: "attack", kind: "fork", name: "The Twin Flames", idea: "Forks", teacher: ["n", "w"], who: "Sun Phoenix (Knight)",
     story: "The Vampire Lord (King) has seized the Twin Flames, home of the Sun Phoenix (Knight). She can win it back, with your help. Her secret: <b>never strike one enemy when you can strike two.</b>",
     puzzles: PUZZLES_FORKS,
     lesson: {
@@ -36,7 +37,7 @@ const REALMS = [
     prize: { key: "embers", label: "Phoenix embers", text: "<b>Phoenix embers</b> now drift around your battlefield." },
   },
   {
-    id: "pins", kind: "pin", name: "The Frozen Pass", idea: "Pins", teacher: ["b", "w"], who: "Archmage of Light (Bishop)",
+    id: "pins", land: "attack", kind: "pin", name: "The Frozen Pass", idea: "Pins", teacher: ["b", "w"], who: "Archmage of Light (Bishop)",
     story: "Nyx (Queen) and her Wyverns (Knights) rule the Frozen Pass. The Archmage (Bishop) can't outfly them, so he does something better: <b>he stops them from moving at all.</b>",
     puzzles: PUZZLES_PINS,
     lesson: {
@@ -67,7 +68,7 @@ const REALMS = [
     prize: { key: "snow", label: "Mountain snow", text: "<b>Mountain snow</b> now falls around your battlefield." },
   },
   {
-    id: "backrank", kind: "back", name: "The Fallen Keep", idea: "Back-rank mates", teacher: ["r", "w"], who: "Ancient Treant (Rook)",
+    id: "backrank", land: "attack", kind: "back", name: "The Fallen Keep", idea: "Back-rank mates", teacher: ["r", "w"], who: "Ancient Treant (Rook)",
     story: "The Golem (Rook) has walled up the old keep, and thinks it's safe inside. But the Ancient Treant (Rook) has seen a hundred castles fall. His secret: <b>a wall can keep a king in.</b>",
     puzzles: PUZZLES_BACKRANK,
     lesson: {
@@ -95,11 +96,108 @@ const REALMS = [
     },
     prize: { key: "leaves", label: "Forest leaves", text: "<b>Forest leaves</b> now swirl around your battlefield." },
   },
+  {
+    id: "threats", land: "defense", kind: "threat", name: "The Watchtower", idea: "Spot the threat", teacher: ["r", "w"], who: "Ancient Treant (Rook)",
+    story: "Wyverns (Knights) are circling the Watchtower. The Ancient Treant (Rook) has guarded it for a thousand years, and he has never been surprised. His secret: <b>every time the enemy moves, ask what they want.</b>",
+    puzzles: PUZZLES_THREATS,
+    lesson: {
+      title: "The Watcher's Secret", what: "See how to spot a threat",
+      fen: "r5k1/5ppp/8/q7/6n1/2P5/PP3PPP/2B2RK1 b - - 0 1",
+      steps: [
+        { say: "Every enemy move has a reason. So before you do anything, ask one question: <b>what do they want?</b>", then: "Show me" },
+        { play: "a5c7", say: "Nyx (Queen) just slid over to c7. She didn't take anything. She didn't give check. So why did she move?", then: "What does she want?" },
+        { mark: "threat! c7h2", splash: "Danger!", say: "There! She wants to strike at h2, right beside our king. The Wyvern (Knight) is backing her up, so it would be <b>checkmate</b>.", then: "What can we do?" },
+        { hint: "g2g3", mark: "threat! c7h2", say: "There are three ways to stop a threat: <b>take</b> the attacker, <b>block</b> its path, or <b>move</b> out of danger. Here, a Halberdier (Pawn) can block.", then: "Block it!" },
+        { play: "g2g3", mark: "shield g1", splash: "Safe!", say: "Her path is closed. Remember: <b>look at their move before you think about yours</b>. It takes one second, and it wins battles.", then: "My turn!" },
+      ],
+    },
+    guided: {
+      title: "First Watch", what: "Three threats to stop",
+      asks: ["The Golem (Rook) just moved to e8. <b>What does he want to take?</b> There's more than one good answer.", "Nyx (Queen) just moved to c7. You've seen this trick before! <b>Stop the checkmate.</b>", "The Wyvern (Knight) just landed on e5. Where would it jump next? <b>Stop it!</b>"],
+      done: "The Treant (Rook) nods slowly. Next come his trials: ten sneaky threats. Each one comes from a real game where somebody missed the danger. Will you see it?",
+    },
+    trials: "Trials of the Watch", trialsWhat: "Ten threats that adjust to you.",
+    boss: {
+      piece: ["n", "b"], name: "The Wyvern", full: "the Wyvern (Knight)",
+      taunt: "You'll never see me coming. Sometimes I'm hunting you. Sometimes I've left something unguarded. Can you tell which?",
+      mix: [["threat", 4], ["hang", 2], ["mate1", 2]], advice: "In every position, ask what they want first. Then look at your own checks and captures.",
+      won: "The Watchtower is free!", lost: "It's still circling… for now",
+    },
+    prize: { key: "fireflies", label: "Fireflies", text: "<b>Fireflies</b> now glow around your battlefield." },
+  },
+  {
+    id: "pawns", land: "endgame", kind: "pawn", name: "The Long March", idea: "Pawn endgames", teacher: ["p", "w"], who: "Halberdier (Pawn)",
+    story: "The great battle is over, and only a few soldiers are left. The road to the far side is long. But the smallest piece in the army has the biggest dream: <b>a pawn who gets there becomes a queen.</b>",
+    puzzles: PUZZLES_PAWNS,
+    lesson: {
+      title: "The Halberdier's Secret", what: "See how a pawn becomes a queen",
+      fen: "8/8/8/5k2/P7/8/8/6K1 w - - 0 1",
+      steps: [
+        { mark: "march a4", say: "I'm the smallest piece in the army. But if I reach the far side, I become a <b>Seraph (Queen)</b>!", then: "Can you make it?" },
+        { play: "a4a5 f5e6", mark: "march a5", say: "Count with me. I need <b>three</b> steps to a8. Their king needs <b>four</b>. And it's my turn!", then: "Run!" },
+        { play: "a5a6 e6d7 a6a7 d7c7", mark: "march a7", say: "He's so close! But he's <b>one step too late</b>.", then: "Go!" },
+        { play: "a7a8q", mark: "march a8", splash: "Promoted!", say: "I did it! In a race, <b>count the steps</b>: yours, then theirs. Then you know who wins before anyone moves.", then: "What if he's in the way?" },
+        { load: "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1", hint: "e6d6", say: "This time he's standing on my road. I can't push him away. So <b>my king goes first</b>.", then: "Lead the way!" },
+        { play: "e6d6 e8d8 e5e6 d8e8 e6e7 e8f7", hint: "d6d7", say: "See how my king walks beside me, and theirs has to step aside? One more step…", then: "Hold the gate!" },
+        { play: "d6d7", mark: "march e7", splash: "Unstoppable!", say: "My king guards the last square, so nobody can stop me. In the endgame, <b>your king is a fighter</b>. Use him!", then: "My turn!" },
+      ],
+    },
+    guided: {
+      title: "First Steps", what: "Three ways to win with pawns",
+      asks: ["Your move. It's a race! Can you get to the far side first?", "Your move. Your pawn is stuck, because your own king is standing on its road! <b>Where should he go?</b>", "Your move. Now it's <b>their</b> pawn that's running. Send your king to catch it!"],
+      done: "The Halberdier (Pawn) salutes you. Next come the trials: ten endgames that adjust to you. Some take four moves, so count carefully.",
+    },
+    trials: "Trials of the Road",
+    boss: {
+      piece: ["p", "b"], name: "The Legion Captain", full: "the Legion Captain (Pawn)",
+      taunt: "I started as a foot soldier too, little general. Now a whole legion marches behind me. Eight shields. Catch me if you can.",
+      mix: [["pawn", 5], ["hang", 2], ["mate1", 1]], advice: "When only pawns are left, count the steps. When there's more on the board, look at checks, captures and threats.",
+      won: "The Long March is won!", lost: "The legion marches on… for now",
+    },
+    prize: { key: "blossom", label: "Spring blossom", text: "<b>Spring blossom</b> now drifts around your battlefield." },
+  },
+  {
+    id: "finish", land: "endgame", kind: "finish", name: "The Final Siege", idea: "Finish the job", teacher: ["q", "w"], who: "Seraph of Light (Queen)",
+    story: "The Vampire Lord (King) stands alone. The war is almost won, but many generals have let him slip away right here. The Seraph (Queen) knows how to end it: <b>build a box, and make it smaller and smaller.</b>",
+    lesson: {
+      title: "The Seraph's Secret", what: "See how to checkmate a lone king",
+      fen: "8/8/8/3k4/8/8/7Q/K7 w - - 0 1",
+      steps: [
+        { mark: "box", say: "He's all alone, but he can still run. Everything that glows is his <b>box</b>: every square he can reach.", then: "Make it smaller!" },
+        { play: "h2f4", mark: "box", splash: "Smaller!", say: "I didn't chase him with checks. I just took squares away. See? I'm <b>a knight's jump</b> from him, so he can't touch me.", then: "Keep going" },
+        { play: "d5c5 f4e4 c5b5 e4d4", mark: "box", say: "Wherever he goes, I follow, a knight's jump away. His box keeps shrinking until he's stuck at the edge.", then: "And then?" },
+        { load: "k7/3Q4/8/2K5/8/8/8/8 w - - 0 1", mark: "threat d7c7", say: "<b>Careful!</b> If I stepped to c7 now, he'd have no moves. But he wouldn't be in check. That's <b>stalemate</b>, and it's a draw. All that work for nothing!", then: "So what do we do?" },
+        { play: "c5b6 a8b8", hint: "d7b7", say: "I leave him one square, and <b>our king walks up</b> to help. Now I can strike right next to him, because our king protects me.", then: "Finish it!" },
+        { play: "d7b7", splash: "Checkmate!", crash: true, say: "<b>Checkmate!</b> Remember the plan: <b>box him in, bring the king, then strike.</b> And always leave him a square until the very end.", then: "My turn!" },
+      ],
+    },
+    guided: {
+      title: "Three Sieges", what: "Play it out, with the Seraph (Queen) beside you",
+      battles: [["rr", 4, 5], ["q", 4, 6], ["r", 5, 7]],
+      asks: ["Two rooks! One holds a wall, the other gives check. Then <b>they swap jobs</b>, like climbing a ladder.", "Now just a queen. <b>Box him in, bring your king, then strike.</b> Watch out for stalemate!", "The hardest one: a single rook. Your king has to do half the work. <b>Take your time.</b>"],
+      done: "The Seraph (Queen) lowers her flaming sword. You can finish a game with two rooks, a queen, or a single rook. Next come her trials, and this time his box won't glow.",
+    },
+    trials: "Trials of the Siege", trialsWhat: "Five sieges, played to the end.", rounds: 5, pass: 3,
+    boss: {
+      piece: ["k", "b"], name: "The Vampire Lord's Last Stand", full: "the Vampire Lord (King)",
+      taunt: "Alone? I have been alone for six hundred years. Corner me if you can. One careless move, and I slip away forever.",
+      mix: [["finish", 3], ["mate1", 3], ["pawn", 2]], advice: "When he's alone, box him in and bring your king. Otherwise, look at every check.",
+      won: "The war is won!", lost: "He slipped away… for now",
+    },
+    prize: { key: "starlight", label: "Starlight", text: "<b>Starlight</b> now shines around your battlefield." },
+  },
 ];
 
 // Realms still to be built. The map shows them greyed out.
 const COMING = [
-  { name: "The Void Rift", idea: "Skewers", teacher: ["q", "b"] },
-  { name: "The Hidden Blade", idea: "Discovered attacks", teacher: ["q", "w"] },
-  { name: "The King's Gambit", idea: "Sacrifices", teacher: ["k", "w"] },
+  { land: "attack", name: "The Void Rift", idea: "Skewers", teacher: ["q", "b"] },
+  { land: "attack", name: "The Hidden Blade", idea: "Discovered attacks", teacher: ["q", "w"] },
+  { land: "attack", name: "The King's Gambit", idea: "Sacrifices", teacher: ["k", "w"] },
+];
+
+// The map, top to bottom.
+const LANDS = [
+  { id: "attack", name: "Attack", what: "Win pieces and trap kings" },
+  { id: "defense", name: "Defense", what: "See danger coming" },
+  { id: "endgame", name: "Endgame", what: "Turn a good game into a win" },
 ];

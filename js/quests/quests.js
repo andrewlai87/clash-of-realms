@@ -4,8 +4,10 @@
  * quests.js — the campaign: realms that each teach one chess idea.
  *
  * A realm offers a lesson, guided puzzles, trials and a boss, in any order the
- * player likes. Trials adapt to the player and bring missed puzzles back days later. The boss mixes ideas without
- * naming them, because real games never announce "there's a fork here".
+ * player likes. Trials adapt to the player and bring missed puzzles back days
+ * later. The boss mixes ideas without naming them, because real games never
+ * announce "there's a fork here". Most puzzles have one right answer; a threat
+ * may have several, and a "battle" is a won endgame played out to checkmate.
  * Stars are for getting it right first time. Nothing is ever timed.
  *
  * What the realms contain is in realms.js; how each idea is taught, in ideas.js.
@@ -34,14 +36,14 @@ const Quests = (() => {
 
   const all = {}, byKind = {};
   for (const realm of REALMS) {
-    for (const set in realm.puzzles) {
-      realm.puzzles[set] = realm.puzzles[set].map(([id, fen, moves, rating, kind, key, sq, use]) => {
+    for (const set in realm.puzzles || {}) {
+      realm.puzzles[set] = realm.puzzles[set].map(([id, fen, moves, rating, kind, key, sq, use, threat, good]) => {
         // guided puzzles are always led by the Ivory teacher
         if (set === "guided" && fen.split(" ")[1] === "w") {
           ({ fen, moves } = Tactics.mirror(fen, moves));
           if (sq) sq = sq[0] + (9 - +sq[1]);
         }
-        const p = { id, fen, rating, kind, use, moves: moves.split(" "), key: key == null ? -1 : key, pin: sq ? Engine.sqIndex(sq) : -1 };
+        const p = { id, fen, rating, kind, use, moves: moves.split(" "), key: key == null ? -1 : key, pin: sq ? Engine.sqIndex(sq) : -1, threat, good: good && good.split(" ") };
         p.color = fen.split(" ")[1] === "w" ? "b" : "w";       // the enemy moves first
         if (set === "trials") p.home = realm.id;
         if (set !== "guided") (byKind[kind] = byKind[kind] || []).push(p);
@@ -68,7 +70,7 @@ const Quests = (() => {
 
   function record(realm, p, clean, helped) {
     const P = save[realm.id], now = Date.now();
-    P.seen[p.id] = now;
+    if (p.id) P.seen[p.id] = now;                             // battles are dealt fresh each time
     P.played++;
     if (clean) P.first++;
     const step = P.played < 25 ? 70 : 35;                     // settle in quickly, then move gently
@@ -173,11 +175,12 @@ const Quests = (() => {
   const NAMES = Pieces.NAMES;
   const nameAt = sq => NAMES[Realm.game.board[sq]];
 
+  const LOUD = { fork: Sound.whoomp, pin: Sound.zap, threat: Sound.roar, shield: Sound.magic, march: Sound.magic, box: Sound.zap };
   function show(mark, loud) {
     if (!mark) return hide();
     Realm.show({ mark });
     QuestFX.show(mark);
-    if (loud) mark.type === "fork" ? Sound.whoomp() : mark.type === "pin" ? Sound.zap() : Sound.creak();
+    if (loud) (LOUD[mark.type] || Sound.creak)();
   }
   function hide() { QuestFX.clear(); Realm.show({ mark: null }); }
 
@@ -209,7 +212,7 @@ const Quests = (() => {
   // Resolves { clean, helped }. `secret`: don't say what kind of puzzle it is.
   async function puzzle(realm, p, still, { secret = false, hints = true, intro = "" } = {}) {
     const g = Realm.game, idea = Ideas[p.kind];
-    let misses = 0, helped = 0, found = null, last = null;
+    let misses = 0, helped = 0, found = null, last = null, was = null, made = null;
     hide();
     splash(null);
     await still(Realm.load(p.fen, p.color));
@@ -222,8 +225,8 @@ const Quests = (() => {
     for (let ply = 1; ply < p.moves.length; ply += 2) {
       const want = Tactics.findMove(g, p.moves[ply]);
       let level = 0;                   // how far down the hint ladder we are, for this move
-      if (ply === 1) say(intro || (secret ? "Your move. What do you see?" : idea.ask(p)));
-      else say(secret && ply <= p.key || secret && p.kind === "back" ? "Good! Keep going." : idea.next(p, ply, want), "good");
+      if (ply === 1) say(intro || (secret ? "Your move. What do you see?" : idea.ask(p, g)));
+      else say(secret && (ply <= p.key || p.kind === "back" || p.kind === "pawn") ? "Good! Keep going." : idea.next(p, ply, want), "good");
 
       for (;;) {
         const hint = () => {
@@ -243,10 +246,12 @@ const Quests = (() => {
         buttons([leaveBtn]);
 
         const victim = g.board[move.to];
-        let right = move.from === want.from && move.to === want.to && (move.promo || null) === (want.promo || null);
+        let right = move.from === want.from && move.to === want.to && (move.promo || null) === (want.promo || null) || !!p.good && p.good.includes(Engine.sqName(move.from) + Engine.sqName(move.to) + (move.promo || ""));
         if (!right) { g.make(move); right = g.status().reason === "checkmate"; g.undo(); }     // any checkmate is a right answer
         const lastPly = ply + 2 >= p.moves.length;
         hide();
+        was = g.board.slice();
+        made = move;
 
         if (right) {
           if (victim) last = victim;
@@ -271,8 +276,9 @@ const Quests = (() => {
         await still(sleep(1500));
         break;
       }
-      if (ply === p.key) {
-        found = idea.key(p, g);
+      const end = ply + 2 > p.moves.length - 1 && idea.done;
+      if (ply === p.key || end) {
+        found = end ? idea.done(p, g, made, was) : idea.key(p, g);
         show(found.mark, true);
         splash(found.splash);
         say(found.text, "good");
@@ -292,9 +298,96 @@ const Quests = (() => {
     return { clean };
   }
 
+  // ---------- one battle: a lone king to checkmate, played to the end ----------
+
+  // how hard a fight each set of pieces can be, in moves to mate
+  const REACH = { rr: [3, 6], qr: [3, 5], q: [3, 9], r: [5, 14] };
+  function deal(men, rating, color = "w", range = null) {
+    const [lo, hi] = REACH[men], hard = Math.max(0, Math.min(1, (rating - 550) / 1300)), at = lo + (hi - lo) * hard;
+    const [from, to] = range || [Math.max(lo, Math.floor(at) - 1), Math.min(hi, Math.ceil(at) + 1)];
+    const s = Mating.start(men, from, to, color);
+    return { kind: "finish", men, color, fen: s.fen, least: s.n, rating };
+  }
+
+  // `coach`: the box glows and every move gets a word of advice
+  async function battle(realm, p, still, { hints = true, intro = "", coach = false } = {}) {
+    const g = Realm.game, idea = Ideas.finish, me = p.color;
+    let misses = 0, helped = 0, n = 0;
+    hide();
+    splash(null);
+    await still(Realm.load(p.fen, me));
+    ui.side.textContent = me === "w" ? "You lead the Ivory Order" : "You lead the Obsidian Legion";
+    say(intro || idea.ask(p));
+    for (;;) {
+      if (coach) show(idea.box(g, me));
+      let level = 0;
+      const hint = () => {
+        helped++;
+        level = Math.min(3, level + 1);
+        const want = Mating.best(g);
+        if (level === 1) { const h = idea.hint(g, want, me); say(h.text); show(h.mark); }
+        if (level === 2) { say(`Look at your <b>${nameAt(want.from)}</b>.`); Realm.show({ hint: { from: want.from, to: null } }); }
+        if (level === 3) { say(`Move the <b>${nameAt(want.from)}</b> to <b>${Engine.sqName(want.to)}</b>. Can you see why?`); Realm.show({ hint: want }); }
+      };
+      buttons(hints || misses ? [["💡 Hint", hint], leaveBtn] : [leaveBtn]);
+      const before = Mating.yours(g.board, me), was = Mating.box(g.board, me).length;
+      const move = await still(new Promise(r => { Realm.enter(r); Realm.lock(false); }));
+      Realm.lock(true);
+      buttons([leaveBtn]);
+      hide();
+      await still(Realm.play(move, false));
+      n++;
+      const st = g.status();
+      if (st.reason === "checkmate") break;
+
+      // the win is gone: a stalemate, or a piece left where he can take it
+      if (st.over || Mating.his(g.board, me) === Infinity) {
+        misses++;
+        let back = 1;
+        if (st.over) { splash("Stalemate!"); Sound.creak(); say(idea.draw(), "bad"); }
+        else {
+          const grab = Mating.reply(g), name = nameAt(grab.to);
+          await still(sleep(300));
+          await still(Realm.play(grab, false));
+          back = 2;
+          Sound.creak();
+          say(idea.lost(name), "bad");
+        }
+        await still(pressed("Try again"));
+        Realm.rewind(back);
+        n--;
+        continue;
+      }
+      const words = coach && idea.coach(was, Mating.box(g.board, me).length, before, Mating.his(g.board, me), g.board[move.to][1] === "k");
+      if (words) say(words, "good");
+      else if (n % 8 === 0 && hints) say("Stuck? A hint will show you his box.");
+      else if (n === 1) say("");
+      await still(sleep(coach ? 700 : 150));
+      await still(Realm.play(Mating.reply(g), false));
+      if (g.halfmove >= 90) {                    // chess gives you fifty moves; start again before they run out
+        misses++;
+        say("He has dodged you for almost <b>fifty moves</b>, and that would be a draw. Let's set it up again.", "bad");
+        await still(pressed("Try again"));
+        await still(Realm.load(p.fen, me));
+        n = 0;
+      }
+    }
+    splash("Checkmate!");
+    crash();
+    await still(sleep(1500));
+    Sound.magic();
+    const clean = !misses && !helped;
+    say(idea.praise(n, p.least) + (clean ? "" : " That one took a second look, and that's how you learn it."), "good");
+    record(realm, p, clean, helped && !misses);
+    return { clean };
+  }
+
+  const attempt = (realm, p, still, opts) => (p.kind === "finish" ? battle : puzzle)(realm, p, still, opts);
+
   // ---------- stages ----------
 
   const progress = realm => save[realm.id];
+  const goal = realm => ({ rounds: realm.rounds || TRIALS, pass: realm.pass || TRIALS_PASS });
   const toMap = realm => ["Back to the map", () => openRealm(realm), true];
 
   const lesson = realm => stage(async still => {
@@ -307,10 +400,9 @@ const Quests = (() => {
     for (const s of L.steps) {
       hide();
       Realm.show({ hint: null });
-      if (s.play) {
-        buttons([leaveBtn]);
-        await still(Realm.play(Tactics.findMove(g, s.play), !!s.fight && Realm.battles));
-      }
+      if (s.load) await still(Realm.load(s.load, "w"));
+      if (s.play) buttons([leaveBtn]);
+      for (const u of s.play ? s.play.split(" ") : []) await still(Realm.play(Tactics.findMove(g, u), !!s.fight && Realm.battles));
       if (s.hint) Realm.show({ hint: { from: Engine.sqIndex(s.hint.slice(0, 2)), to: Engine.sqIndex(s.hint.slice(2)) } });
       if (s.mark) show(Ideas.markFor(s.mark, g), !!s.splash);
       if (s.splash) splash(s.splash);
@@ -324,12 +416,12 @@ const Quests = (() => {
   });
 
   const guided = realm => stage(async still => {
-    const set = realm.puzzles.guided;
+    const coach = !!realm.guided.battles, set = coach ? realm.guided.battles.map(([men, lo, hi]) => deal(men, 0, "w", [lo, hi])) : realm.puzzles.guided;
     current = realm;
     panel({ title: realm.guided.title, teacher: realm.teacher, count: set.length });
     for (let i = 0; i < set.length; i++) {
       ui.pips[i].className = "now";
-      const r = await puzzle(realm, set[i], still, { intro: realm.guided.asks[i] });
+      const r = await attempt(realm, set[i], still, { intro: realm.guided.asks[i], coach });
       ui.pips[i].className = r.clean ? "star" : "done";
       await still(pressed(i + 1 < set.length ? "Next" : "Finish"));
     }
@@ -340,32 +432,32 @@ const Quests = (() => {
   });
 
   const trials = realm => stage(async still => {
-    const P = progress(realm), taken = new Set(), boss = realm.boss;
+    const P = progress(realm), taken = new Set(), boss = realm.boss, { rounds, pass: need } = goal(realm);
     current = realm;
     settle(P);
     const due = Object.keys(P.review).filter(id => all[id] && P.review[id].due <= Date.now()).slice(0, 3);
     let firsts = 0;
-    panel({ title: realm.trials, teacher: realm.teacher, count: TRIALS });
-    for (let i = 0; i < TRIALS; i++) {
+    panel({ title: realm.trials, teacher: realm.teacher, count: rounds });
+    for (let i = 0; i < rounds; i++) {
       const again = due[i];
-      const p = again ? all[again] : nearest(realm.puzzles.trials, P.rating, taken);
+      const p = again ? all[again] : realm.puzzles ? nearest(realm.puzzles.trials, P.rating, taken) : deal(["rr", "q", "r", "q", "r"][i], P.rating, Math.random() < 0.5 ? "w" : "b");
       taken.add(p.id);
       ui.pips[i].className = "now";
-      const r = await puzzle(realm, p, still, { intro: again ? "You've met this one before. Can you get it this time?" : "" });
+      const r = await attempt(realm, p, still, { intro: again ? "You've met this one before. Can you get it this time?" : "" });
       if (r.clean) firsts++;
       ui.pips[i].className = r.clean ? "star" : "done";
-      await still(pressed(i + 1 < TRIALS ? "Next" : "Finish"));
+      await still(pressed(i + 1 < rounds ? "Next" : "Finish"));
     }
-    const pass = firsts >= TRIALS_PASS;
+    const pass = firsts >= need;
     P.trials = P.trials || pass;
     P.bestTrial = Math.max(P.bestTrial, firsts);
     store();
     leave();
     Sound.fanfare();
-    const score = `You solved <b>${firsts} of ${TRIALS}</b> on the first try.`;
+    const score = `You ${realm.puzzles ? "solved" : "won"} <b>${firsts} of ${rounds}</b> on the first try.`;
     const fight = [`🛡 Face ${boss.name.replace(/^The /, "the ")}`, () => bossFight(realm)], again = ["Train again", () => trials(realm), true];
     if (pass) sheet("The trials are won!", `${score}${P.boss ? "" : ` You're ready for ${boss.full}.`}`, [fight, again, toMap(realm)]);
-    else sheet("Good training!", `${score} Get ${TRIALS_PASS} to earn the star. Take your time on each one: there is no clock. The ones you missed will come back in a few days.`, [["Try again", () => trials(realm)], toMap(realm)]);
+    else sheet("Good training!", `${score} Get ${need} to earn the star. Take your time on each one: there is no clock.${realm.puzzles ? " The ones you missed will come back in a few days." : ""}`, [["Try again", () => trials(realm)], toMap(realm)]);
   });
 
   const bossFight = realm => stage(async still => {
@@ -382,9 +474,10 @@ const Quests = (() => {
     await still(pressed("Attack!"));
     for (let i = 0; i < BOSS; i++) {
       ui.pips[i].className = "now";
-      const p = nearest(byKind[kinds[i]], P.rating - 80, taken);
+      const lone = kinds[i] === "finish" && ["q", "r", "qr", "rr"][Math.floor(Math.random() * 4)];
+      const p = lone ? deal(lone, P.rating - 80, Math.random() < 0.5 ? "w" : "b") : nearest(byKind[kinds[i]], P.rating - 80, taken);
       taken.add(p.id);
-      const r = await puzzle(realm, p, still, { secret: true, hints: false });
+      const r = await attempt(realm, p, still, { secret: true, hints: false });
       if (r.clean) { broken++; splash("Shield broken!"); Sound.clash(true); }
       ui.pips[i].className = r.clean ? "star" : "done";
       await still(pressed(i + 1 < BOSS ? "Next" : "Finish"));
@@ -400,7 +493,7 @@ const Quests = (() => {
       Sound.fanfare();
       sheet(boss.won, `You broke <b>${broken} of ${BOSS}</b> shields, and nobody told you what to look for. That's real chess.${firstWin ? `<br><br>Your prize: ${realm.prize.text}` : ""}`, [["Choose a realm", openMap], ["Fight again", () => bossFight(realm), true]]);
     } else {
-      sheet(boss.lost, `You broke <b>${broken} of ${BOSS}</b> shields and need ${BOSS_PASS}. In every position, look at checks, captures and threats before you choose.`, [["Rematch", () => bossFight(realm)], ["Train first", () => trials(realm), true], toMap(realm)]);
+      sheet(boss.lost, `You broke <b>${broken} of ${BOSS}</b> shields and need ${BOSS_PASS}. ${boss.advice || "In every position, look at checks, captures and threats before you choose."}`, [["Rematch", () => bossFight(realm)], ["Train first", () => trials(realm), true], toMap(realm)]);
     }
   });
 
@@ -436,28 +529,34 @@ const Quests = (() => {
 
   function openMap() {
     const status = P => (P.boss ? "★ Freed" : P.played || P.story ? "In progress" : "Ready to explore");
-    const box = open("q-map", `<button class="q-close" aria-label="Close">✕</button><h2>The Realms</h2>
-      <p>Each realm teaches one secret of chess. Start with any glowing realm.</p>
-      <div class="q-realms">${REALMS.map((r, i) => `
-        <button class="q-realm" data-i="${i}">
+    const card = r => `
+        <button class="q-realm" data-id="${r.id}">
           ${face(...r.teacher)}
           <strong>${r.name}</strong><em>${r.idea}</em><small>${status(progress(r))}</small>
-        </button>`).join("")}${COMING.map(r => `
+        </button>`;
+    const shut = r => `
         <button class="q-realm" disabled aria-label="${r.name}, ${r.idea}, locked">
           ${face(...r.teacher)}${LOCK}
           <strong>${r.name}</strong><em>${r.idea}</em>
-        </button>`).join("")}</div>`);
+        </button>`;
+    const box = open("q-map", `<button class="q-close" aria-label="Close">✕</button><h2>The Realms</h2>
+      <p>Each realm teaches one secret of chess. Start with any glowing realm.</p>
+      <div class="q-lands">${LANDS.map(l => {
+        const mine = REALMS.filter(r => r.land === l.id), soon = COMING.filter(r => r.land === l.id);
+        return `<section class="q-land q-land-${l.id}" style="--cards: ${Math.min(3, mine.length + soon.length)}"><h3>${l.name} <small>${l.what}</small></h3>
+        <div class="q-realms">${mine.map(card).join("")}${soon.map(shut).join("")}</div></section>`;
+      }).join("")}</div>`);
     box.querySelector(".q-close").addEventListener("click", closeSheet);
-    for (const b of box.querySelectorAll(".q-realm:not(:disabled)")) b.addEventListener("click", () => openRealm(REALMS[+b.dataset.i]));
+    for (const b of box.querySelectorAll(".q-realm:not(:disabled)")) b.addEventListener("click", () => openRealm(REALMS.find(r => r.id === b.dataset.id)));
   }
 
   // Every step is open. The order is only a suggestion.
   function openRealm(realm) {
-    const P = progress(realm);
+    const P = progress(realm), { rounds, pass } = goal(realm);
     const steps = [
       [realm.lesson.title, realm.lesson.what, lesson, P.story, ""],
       [realm.guided.title, realm.guided.what, guided, P.guided, ""],
-      [realm.trials, `Ten puzzles that adjust to you. Get ${TRIALS_PASS} first time for the star`, trials, P.trials, P.bestTrial ? `Best ${P.bestTrial}/${TRIALS}` : ""],
+      [realm.trials, `${realm.trialsWhat || "Ten puzzles that adjust to you."} Get ${pass} first time for the star`, trials, P.trials, P.bestTrial ? `Best ${P.bestTrial}/${rounds}` : ""],
       [realm.boss.name, `Mixed puzzles, and no clues. Break ${BOSS_PASS} of ${BOSS} shields`, bossFight, P.boss, P.bestBoss ? `Best ${P.bestBoss}/${BOSS}` : ""],
     ];
     const next = P.boss ? -1 : steps.findIndex(s => !s[3]);

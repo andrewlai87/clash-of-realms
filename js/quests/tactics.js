@@ -103,6 +103,29 @@ const Tactics = (() => {
     return out;
   }
 
+  // A pawn of `me` that nobody can stop, once `turn` has moved: { from, to, steps }.
+  // Kings and pawns only. This is "the rule of the square", counted out exactly.
+  function runner(B, me, turn) {
+    const them = E.other(me), up = me === "w" ? -8 : 8, king = B.indexOf(them + "k");
+    let best = null;
+    for (let sq = 0; sq < 64; sq++) {
+      if (B[sq] !== me + "p") continue;
+      const goal = (me === "w" ? 0 : 56) + (sq & 7), rows = Math.abs((goal >> 3) - (sq >> 3));
+      const steps = rows - (rows === 6 ? 1 : 0);
+      let clear = true;
+      for (let s = sq + up; s >= 0 && s < 64; s += up) {
+        if (B[s]) clear = false;
+        for (const x of [(s & 7) - 1, (s & 7) + 1]) if (x >= 0 && x < 8 && B[(s >> 3) * 8 + x] === them + "p") clear = false;
+      }
+      if (!clear) continue;
+      const walk = Math.max(Math.abs((king >> 3) - (goal >> 3)), Math.abs((king & 7) - (goal & 7)));
+      if (walk - (turn === them ? 1 : 0) <= steps) continue;
+      if (E.isAttacked(B, sq, them)) continue;
+      if (!best || steps < best.steps) best = { from: sq, to: goal, steps };
+    }
+    return best;
+  }
+
   // "e2e4" / "e7e8q" → the matching legal move
   function findMove(game, uci) {
     const from = E.sqIndex(uci.slice(0, 2)), to = E.sqIndex(uci.slice(2, 4)), promo = uci[4] || null;
@@ -129,7 +152,7 @@ const Tactics = (() => {
     };
   }
 
-  return { VALUE, attacksFrom, defended, forkTargets, pins, backRank, wallsOf, findMove, winsMaterial, mirror };
+  return { VALUE, attacksFrom, defended, forkTargets, pins, backRank, wallsOf, runner, findMove, winsMaterial, mirror };
 })();
 
 if (typeof module !== "undefined") module.exports = Tactics;

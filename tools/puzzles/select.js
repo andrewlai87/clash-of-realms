@@ -4,18 +4,22 @@
  * pulls out of the Lichess puzzle database (CC0).
  *
  *   python filter.py lichess_db_puzzle.csv.zst cands.json     (needs zstandard)
- *   node select.js cands.json
+ *   node threats.js cands.json threats.json                    (about ten minutes; can be split)
+ *   node select.js cands.json threats.json...
  *
  * Every line is replayed through our own rules engine, and each puzzle has to
  * show its idea cleanly: a "fork" must really hit two worthwhile targets and
  * then win one of them with the forking piece; a "pin" must really hold a piece
- * in place and win something because of it; a back-rank mate must be one.
+ * in place and win something because of it; a back-rank mate must be one; a pawn
+ * ending must finish with a queen, a pawn nobody can catch, or a pawn caught.
  */
 const fs = require("fs"), path = require("path");
 const E = require("../../js/engine.js");
 const Tactics = require("../../js/quests/tactics.js");
 
-const cands = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const read = f => JSON.parse(fs.readFileSync(f, "utf8"));
+const cands = read(process.argv[2]).filter(c => c.k !== "threat");
+const threats = [].concat(...process.argv.slice(3).map(read));
 
 function replay(c) {
   const g = new E.Game(c.fen), steps = [];
@@ -72,7 +76,27 @@ function pinUse(steps) {
   return null;
 }
 
-const pools = { fork: [], mate1: [], hang: [], pin: [], back: [] };
+// How is a pawn ending won? { use, sq: where the pawn that matters ends up }
+//   run: a pawn races home.   lead: the king goes first, then a pawn gets home.
+//   catch: the king hunts down a pawn that was running (or has just queened).
+function pawnUse(steps) {
+  const me = steps[1].before[steps[1].m.from][0], them = E.other(me);
+  const first = steps[1].before[steps[1].m.from][1], end = steps[steps.length - 1], B = end.after;
+  const home = Tactics.runner(B, me, them);
+  const queened = end.m.promo ? end.m.to : -1;
+  if (queened >= 0 && E.isAttacked(B, queened, them)) return null;
+  if (first === "p" && (queened >= 0 || home)) return { use: "run", sq: queened >= 0 ? queened : home.from };
+  const racing = steps.some((x, i) => i % 2 === 0 && x.m.promo);                    // their pawn queened on the way
+  if (first === "k" && !racing && !steps[1].before[steps[1].m.to] && (queened >= 0 || home)) return { use: "lead", sq: queened >= 0 ? queened : home.from };
+  const v = end.before[end.m.to];
+  if (first === "k" && v && B[end.m.to][1] === "k") {
+    const far = them === "w" ? end.m.to >> 3 <= 3 : end.m.to >> 3 >= 4;       // it had got across the middle
+    if (v[1] !== "p" || far) return { use: "catch", sq: end.m.to };
+  }
+  return null;
+}
+
+const pools = { fork: [], mate1: [], hang: [], pin: [], back: [], pawn: [] };
 // Most-played first, and no more of each kind and level than we could need.
 const quota = {};
 cands.sort((a, b) => b.pl * b.pop - a.pl * a.pop);
@@ -105,6 +129,10 @@ for (const c of cands) {
     rec.by = g.board[b.by][1];
     rec.n = st.length / 2;
     rec.men = st[0].after.filter(Boolean).length;
+  } else if (c.k === "pawn") {
+    const u = pawnUse(st);
+    if (!u) continue;
+    Object.assign(rec, u, { turn: c.fen.split(" ")[1], n: st.length / 2, men: st[0].after.filter(Boolean).length });
   } else if (c.k === "mate1") {
     if (st.length !== 2 || !st[1].mate) continue;
   } else {
@@ -157,8 +185,48 @@ for (let lo = 400; lo < 1900; lo += 100) {
   backTrials = backTrials.concat(take(b.filter(p => p.n === 1), lo < 1000 ? 5 : 2), take(b.filter(p => p.n === 2), 7), take(b.filter(p => p.n === 3), 3));
 }
 
+// ---------- pawn endings ----------
+const pawnGuided = ["run", "lead", "catch"].map(use => take(pools.pawn.filter(p => p.use === use && p.turn === "b" && (use === "lead" ? p.men <= 8 && /q$/.test(p.mv) : p.n <= 3))
+  .sort((a, b) => a.r - b.r).slice(0, use === "lead" ? 1 : 12).sort((a, b) => a.men - b.men), 1)[0]);
+let pawnTrials = [];
+for (let lo = 500; lo < 1900; lo += 100) {
+  const b = band(pools.pawn, lo, lo + 100), of = use => b.filter(p => p.use === use);
+  pawnTrials = pawnTrials.concat(take(of("run"), 5), take(of("lead"), 4), take(of("catch"), 4));
+}
+
+// ---------- threats ----------
+// The rating is for the mate the enemy missed out on; stopping it is harder with fewer ways to do it.
+for (const t of threats) { t.id += "t"; t.r += t.use === "mate" ? (t.good.length < 3 ? 100 : 0) : -150; }
+threats.sort((a, b) => a.cost - b.cost || a.men - b.men);
+const prizes = (g, but) => g.legalMoves().filter(m => g.board[m.to] && Tactics.VALUE[g.board[m.to][1]] >= 3 && Tactics.winsMaterial(g, m) && m.to !== but);
+for (const t of threats) {
+  const g = new E.Game(t.fen), [a, b] = t.mv.split(" ");
+  const to = E.sqIndex(t.t.slice(2));
+  t.busy = t.use === "piece" && prizes(g, -1).some(m => m.to === to);          // it was hanging already
+  g.make(Tactics.findMove(g, a));
+  if (!t.good.includes(b) || !t.good.every(u => Tactics.findMove(g, u))) throw new Error("bad threat " + t.id);
+  if (t.use === "piece") {                          // one thing under attack at a time
+    const them = E.other(g.turn);
+    for (let sq = 0; sq < 64; sq++) {
+      const v = g.board[sq];
+      if (!v || v[0] === them || sq === to || Tactics.VALUE[v[1]] < 3 || v[1] === "k") continue;
+      for (let by = 0; by < 64; by++) if (g.board[by] && g.board[by][0] === them && Tactics.attacksFrom(g.board, by).includes(sq) &&
+        (Tactics.VALUE[v[1]] > Tactics.VALUE[g.board[by][1]] || !Tactics.defended(g.board, sq, by))) t.busy = true;
+    }
+  }
+}
+threats.splice(0, threats.length, ...threats.filter(t => !t.busy));
+// guided, picked by hand: a rook hits a bishop; the classic queen raid on the castled king; a knight's mate
+const threatGuided = ["2sNrTt", "2Nsmzt", "39Eekt"].map(id => take(threats.filter(p => p.id === id), 1)[0]);
+let threatTrials = [];
+for (let lo = 300; lo < 2000; lo += 100) {
+  const b = band(threats, lo, lo + 100);
+  threatTrials = threatTrials.concat(take(b.filter(p => p.use === "mate"), 9), take(b.filter(p => p.use === "piece"), 6));
+}
+
 const byR = (a, b) => a.r - b.r;
-const line = p => "    " + JSON.stringify([p.id, p.fen, p.mv, p.r, p.k].concat(p.k === "fork" ? [p.f] : p.k === "pin" ? [p.f, E.sqName(p.sq), p.use] : []));
+const line = p => "    " + JSON.stringify([p.id, p.fen, p.mv, p.r, p.k].concat(p.k === "fork" ? [p.f] : p.k === "pin" ? [p.f, E.sqName(p.sq), p.use]
+  : p.k === "pawn" ? [null, null, p.use] : p.k === "threat" ? [null, null, p.use, p.t, p.good.join(" ")] : []));
 function write(file, name, what, sets) {
   fs.writeFileSync(path.join(__dirname, "../../js/quests", file),
 `"use strict";
@@ -179,9 +247,12 @@ const ROW = "[id, position, moves (the first is the enemy's), rating, kind";
 write("puzzles-forks.js", "PUZZLES_FORKS", ROW + ", which ply is the fork]", { guided, trials: forks.sort(byR), mixed: hang.concat(mate).sort(byR) });
 write("puzzles-pins.js", "PUZZLES_PINS", ROW + ", key ply, pinned square, how the pin is used]", { guided: pinGuided, trials: pinTrials.sort(byR) });
 write("puzzles-backrank.js", "PUZZLES_BACKRANK", ROW + "]", { guided: backGuided, trials: backTrials.sort(byR) });
+write("puzzles-pawns.js", "PUZZLES_PAWNS", ROW + ", -, -, how the ending is won]", { guided: pawnGuided, trials: pawnTrials.sort(byR) });
+write("puzzles-threats.js", "PUZZLES_THREATS", ROW + ", -, -, what's at stake, the enemy's threat, every reply that stops it]", { guided: threatGuided, trials: threatTrials.sort(byR) });
 
 const tally = (list, f) => JSON.stringify(list.reduce((o, p) => (o[f(p)] = (o[f(p)] || 0) + 1, o), {}));
 console.log("forks", forks.length, tally(forks, p => p.piece), "hang", hang.length, "mate", mate.length);
 console.log("pins", pinTrials.length, tally(pinTrials, p => p.use), tally(pinTrials, p => p.pinner), pinTrials[0].r + "-" + pinTrials[pinTrials.length - 1].r);
 console.log("back", backTrials.length, tally(backTrials, p => p.n), tally(backTrials, p => p.by), backTrials[0].r + "-" + backTrials[backTrials.length - 1].r);
-for (const p of guided.concat(pinGuided, backGuided)) console.log(p.k, p.id, p.r, p.use || p.n || "", p.fen, p.mv);
+for (const [name, list] of [["pawns", pawnTrials], ["threats", threatTrials]]) console.log(name, list.length, tally(list, p => p.use), tally(list, p => Math.floor(p.r / 200) * 200));
+for (const p of guided.concat(pinGuided, backGuided, pawnGuided, threatGuided)) console.log(p.k, p.id, p.r, p.use || p.n || "", p.fen, p.mv);

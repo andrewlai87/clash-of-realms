@@ -9,12 +9,17 @@
  *   { type: "fork", from, to: [squares] }
  *   { type: "pin", by, pinned, behind }
  *   { type: "trap", king, walls: [squares], by }     (by is null until it's mate)
+ *   { type: "threat", from, to, king }               (king: only if it would be mate)
+ *   { type: "shield", on: [squares] }
+ *   { type: "march", from, to }                      (from is null once it has arrived)
+ *   { type: "box", king, cells: [squares] }          (everywhere a lone king can go)
  */
 const Ideas = (() => {
 
   const NAMES = Pieces.NAMES;
   const the = name => (name.startsWith("Nyx") ? name : "the " + name);       // Nyx is a name, not a kind of creature
   const The = name => { const t = the(name); return t[0].toUpperCase() + t.slice(1); };
+  const aNew = name => (name.startsWith("Nyx") ? name : "a " + name);
   const at = (g, sq) => NAMES[g.board[sq]];
   const lastTo = g => g.history[g.history.length - 1].move.to;
   const GENERAL = "That lets the chance slip away. Check every capture and every check.";
@@ -35,11 +40,20 @@ const Ideas = (() => {
     return king >> 3 === (color === "w" ? 7 : 0) && walls.length ? { type: "trap", king, walls, by: null } : null;
   }
 
-  // a lesson's mark, written "fork", "trap" or "pin c6"
+  const threatMark = (g, uci, mate) => ({ type: "threat", from: Engine.sqIndex(uci.slice(0, 2)), to: Engine.sqIndex(uci.slice(2, 4)), king: mate ? g.kingSq(Engine.other(g.board[Engine.sqIndex(uci.slice(0, 2))][0])) : null });
+  const goalOf = (g, sq) => (g.board[sq][0] === "w" ? 0 : 56) + (sq & 7);
+  const boxMark = (g, me) => ({ type: "box", king: g.kingSq(Engine.other(me)), cells: Mating.box(g.board, me) });
+
+  // a lesson's mark, written "fork", "trap", "box", "pin c6", "shield g1", "march a4",
+  // "threat d7c7" or "threat! c7h2" (a threat of mate)
   function markFor(spec, g) {
     const [type, sq] = spec.split(" ");
     if (type === "fork") return g.history.map(h => h.move.to).reverse().map(t => g.board[t] && g.board[t][0] === "w" && forkMark(g, t)).find(Boolean);
     if (type === "pin") return pinMark(g, Engine.sqIndex(sq), "b");
+    if (type === "threat" || type === "threat!") return threatMark(g, sq, type === "threat!");
+    if (type === "shield") return { type, on: [Engine.sqIndex(sq)] };
+    if (type === "march") { const a = Engine.sqIndex(sq), pawn = g.board[a][1] === "p"; return { type, from: pawn ? a : null, to: pawn ? goalOf(g, a) : a }; }
+    if (type === "box") return boxMark(g, "w");
     const mate = Tactics.backRank(g);
     return mate ? { type: "trap", ...mate } : trapMark(g, "b");
   }
@@ -117,5 +131,83 @@ const Ideas = (() => {
 
   const mate1 = { ...hang, hint: () => ({ text: "Try every check." }) };
 
-  return { fork, pin, back, hang, mate1, markFor };
+  const threat = {
+    ask: (p, g) => `${The(at(g, lastTo(g)))} just moved to <b>${Engine.sqName(lastTo(g))}</b>. What do they want? Stop it!`,
+    hint: (p, ply, g) => ({ text: p.use === "mate" ? "Look at the red flames. They're threatening <b>checkmate</b>! Can you <b>take</b> the attacker, <b>block</b> it, or give your king <b>room</b>?"
+      : `Look at the red flames. They want to take <b>your ${at(g, Engine.sqIndex(p.threat.slice(2)))}</b>. Can you move it, guard it, or block the way?`, mark: threatMark(g, p.threat, p.use === "mate") }),
+    slip: () => "The danger isn't gone. Before every move, ask: <b>what do they want to do next?</b>",
+    // `B` is the board as it was before the saving move
+    done(p, g, move, B) {
+      const from = Engine.sqIndex(p.threat.slice(0, 2)), to = Engine.sqIndex(p.threat.slice(2, 4)), foe = NAMES[B[from]], mine = B[to];
+      const mate = p.use === "mate", king = g.kingSq(p.color), kept = mate ? null : move.from === to ? move.to : to;
+      let how;
+      const hit = Tactics.findMove(g, p.threat);
+      if (move.to === from) how = `You took ${the(foe)} before it could strike.`;
+      else if (mate && B[move.from][1] === "k") how = "Your king slipped away just in time.";
+      else if (!mate && move.from === to) how = `You moved your ${NAMES[mine]} out of danger.`;
+      else if (g.inCheck()) how = "You gave check, so they had to answer you first.";
+      else if (!hit) how = `You shut out ${the(foe)}.`;
+      else {
+        g.make(hit);
+        const back = g.legalMoves().some(m => m.to === to), run = g.legalMoves().some(m => m.from === king);
+        g.undo();
+        how = back ? (mate ? `Now ${Engine.sqName(to)} is guarded, so ${the(foe)} can't land there safely.` : `Now your ${NAMES[mine]} is guarded, so taking it would cost them.`)
+          : run && mate ? "Now your king has a way out." : "You found a stronger plan of your own.";
+      }
+      return { mark: { type: "shield", on: [mate ? king : kept] }, splash: "Safe!", text: how,
+        praise: `<b>Threat stopped!</b> ${how} ${mate ? "It would have been checkmate." : "Always ask what their last move was for."}` };
+    },
+  };
+
+  const pawn = {
+    ask: p => ({ run: "Your move. This is a race to the far side. Every step counts!", lead: "Your move. Your pawn can't do this alone. <b>Where should your king go?</b>", catch: "Your move. Their pawn is dangerous. <b>Send your king to stop it!</b>" })[p.use],
+    next: () => "Good! Keep going.",
+    hint: (p, ply, g, want) => (g.board[want.from][1] === "p"
+      ? { text: "Count the steps to the far side. Can their king get there in time?", mark: { type: "march", from: want.from, to: goalOf(g, want.from) } }
+      : { text: p.use === "catch" ? "Kings are strong in the endgame. Which step brings yours <b>closer to their pawn</b>?" : "Your king is a bodyguard. Which step <b>clears the road</b> or keeps their king away?" }),
+    slip: (p, ply, move) => (move.promo && move.promo !== "q" ? "You made it to the far side! But choose the strongest piece."
+      : p.use === "catch" ? "That gives their pawn time to get away. Count its steps, then count your king's."
+      : "That lets the win slip away. Count the steps: yours, then theirs."),
+    done(p, g, move, B) {
+      const me = NAMES[p.color + "p"];
+      if (p.use === "catch") {
+        const v = NAMES[B[move.to]];
+        return { mark: { type: "shield", on: [move.to] }, splash: "Caught!", text: `Your king caught ${the(v)}!`, praise: `<b>Caught!</b> Your king ran down ${the(v)}. In the endgame, the king is a fighter.` };
+      }
+      if (move.promo) return { mark: { type: "march", from: null, to: move.to }, splash: "Promoted!", text: `Your ${me} became <b>${aNew(at(g, move.to))}</b>!`,
+        praise: `<b>Promoted!</b> ${p.use === "lead" ? "Your king led the way, and your" : "You counted the race right, and your"} ${me} became ${aNew(at(g, move.to))}.` };
+      const r = Tactics.runner(g.board, p.color, g.turn);
+      return { mark: { type: "march", from: r.from, to: r.to }, splash: "Unstoppable!", text: `Nobody can catch your ${me} now!`,
+        praise: `<b>Unstoppable!</b> ${r.steps === 1 ? "One more step" : `${r.steps} more steps`} and your ${me} will be a queen. Their king is too far away.` };
+    },
+  };
+
+  // A lone king to checkmate, played out against the computer. Not a puzzle
+  // with one answer, so it has its own words (see `battle` in quests.js).
+  const TOOLS = { q: "a queen", r: "a rook", rr: "two rooks", qr: "a queen and a rook" };
+  const finish = {
+    ask: p => `Only their king is left, and you have <b>${TOOLS[p.men]}</b>. Checkmate him!`,
+    hint(g, want, me) {
+      const mark = boxMark(g, me), size = mark.cells.length;
+      if (g.board[want.from][1] === "k") return { mark, text: "Your big pieces can't do it alone. <b>Bring your king closer.</b>" };
+      g.make(want);
+      const over = g.status().reason === "checkmate", check = g.inCheck(), less = Mating.box(g.board, me).length < size;
+      g.undo();
+      return { mark, text: over ? "You can finish it <b>right now</b>. Look for the checkmate!" : less ? "The glow shows his box: everywhere he can go. <b>Can you make it smaller?</b>"
+        : check ? "A <b>check</b> would push him back here." : "Sometimes the best move is a quiet one. <b>Keep him boxed in</b> and make him move." };
+    },
+    // how was that move? `was` and `now` are box sizes, `n0` and `n1` moves left
+    coach(was, now, n0, n1, king) {
+      if (n1 > n0 + 1) return now > was ? `Oops, his box grew to <b>${now}</b> squares. Close it again!` : "That gave him some time. Look for a stronger squeeze.";
+      if (now < was) return `<b>Smaller!</b> He has ${now} ${now === 1 ? "square" : "squares"} left.`;
+      if (king) return "Good. Your king is coming to help.";
+      return n1 < n0 ? "Good. He's running out of time." : "Keep squeezing. How can you make his box smaller?";
+    },
+    draw: () => "<b>Stalemate!</b> He isn't in check, but he can't move, so it's a draw. Always leave him a square until it's checkmate.",
+    lost: name => `That left your ${name} unprotected, and he took it. Keep your big pieces <b>out of his reach</b>.`,
+    praise: (n, least) => `<b>Checkmate!</b> You did it in ${n} ${n === 1 ? "move" : "moves"}. ${n <= least ? "Nobody could do it faster!" : `The fastest way was ${least}.`}`,
+    box: boxMark,
+  };
+
+  return { fork, pin, back, hang, mate1, threat, pawn, finish, markFor };
 })();

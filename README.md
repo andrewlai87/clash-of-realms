@@ -41,12 +41,13 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   toggle battles off entirely in the panel.
 - **AI opponent** — six difficulty levels, from Squire to Archmage,
   minimax search with alpha-beta pruning. Or play a friend in local 2-player.
-- **Quests** — a campaign that teaches chess ideas, one realm each: *The Twin
-  Flames* (forks), *The Frozen Pass* (pins) and *The Fallen Keep* (back-rank
-  mates). Each has a lesson, guided puzzles, trials that adapt to the player
-  (and bring missed puzzles back days later), and a mixed-puzzle boss with no
-  clues. Everything is open from the start. No timers, accounts, or ads;
-  progress stays on the device.
+- **Quests** — a campaign that teaches chess ideas, one realm each, in three
+  lands. *Attack*: forks, pins and back-rank mates. *Defense*: spotting the
+  enemy's threat. *Endgame*: pawn endings, and checkmating a lone king against
+  a computer that defends perfectly. Each realm has a lesson, guided practice,
+  trials that adapt to the player (and bring missed puzzles back days later),
+  and a mixed boss with no clues. Everything built is open from the start. No
+  timers, accounts, or ads; progress stays on the device.
 - **Flat view** — one tap swaps to a top-down board with standard symbols.
 - **Fantasy piece art** — every piece is hand-drawn SVG, palette-swapped per
   faction. Promotion and game-over screens are themed to match.
@@ -77,7 +78,8 @@ js/sound.js     WebAudio sound effects
 js/app.js       UI wiring: board, input, game flow, modals
 js/flatboard.js top-down board with standard chess symbols
 js/quests/      the campaign: realms.js (story and lessons), ideas.js (what each
-                idea says and shows), quest flow, tactic detection, puzzle sets
+                idea says and shows), quest flow, tactic detection, puzzle sets,
+                mating.js (exact solver for lone-king endgames)
 js3d/           the 3D game (app3d.js runs it; questfx3d.js draws the quest magic)
 tools/puzzles/  rebuilds the puzzle sets from the Lichess database
 ```

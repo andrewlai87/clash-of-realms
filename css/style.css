@@ -478,6 +478,10 @@ select {
 .fb-grid { --mark: #e8621a; --mark-glow: #ff9a2e; }
 .fb-grid[data-mark="pin"] { --mark: #1f78d6; --mark-glow: #6db8ff; }
 .fb-grid[data-mark="trap"] { --mark: #3f8a2c; --mark-glow: #8fd46a; }
+.fb-grid[data-mark="threat"] { --mark: #c81e1e; --mark-glow: #ff5a3a; }
+.fb-grid[data-mark="shield"] { --mark: #c99a1c; --mark-glow: #ffe08a; }
+.fb-grid[data-mark="march"] { --mark: #d08a12; --mark-glow: #ffd76a; }
+.marker-box { inset: 0; background: rgba(74, 108, 214, 0.42); box-shadow: inset 0 0 14px rgba(190, 210, 255, 0.65); }
 .marker-ring { border: 4px solid var(--mark); box-shadow: 0 0 12px var(--mark-glow), inset 0 0 12px var(--mark-glow); }
 .marker-wall { inset: 0; background: repeating-linear-gradient(45deg, rgba(63, 138, 44, 0.55) 0 6px, rgba(63, 138, 44, 0.2) 6px 12px); }
 .fb-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
@@ -550,11 +554,15 @@ select {
   width: 44px; height: 44px;
   background: none; border: 0; color: #cfc3e4; font-size: 20px; cursor: pointer;
 }
-.q-realms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.q-lands { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 14px; }
+.q-land { grid-column: span var(--cards); min-width: 0; }
+.q-land h3 { margin: 0 0 7px; font-size: 17px; text-align: left; color: var(--gold); letter-spacing: 0.5px; }
+.q-land h3 small { margin-left: 6px; font-size: 14px; font-weight: normal; color: #cfc3e4; letter-spacing: 0; }
+.q-realms { display: grid; grid-template-columns: repeat(var(--cards), 1fr); gap: 10px 14px; }
 .q-realm {
   position: relative;
   display: flex; flex-direction: column; align-items: center; gap: 3px;
-  padding: 16px 8px 12px;
+  padding: 10px 6px 9px;
   border-radius: 10px;
   border: 1px solid #5a4a7a;
   background: rgba(255, 250, 235, 0.05);
@@ -562,7 +570,7 @@ select {
   font-family: inherit; font-size: 15px;
   cursor: pointer;
 }
-.q-realm .q-face { width: 104px; height: 104px; margin-bottom: 6px; }
+.q-realm .q-face { width: 72px; height: 72px; margin-bottom: 3px; }
 .q-realm em { color: #d6c9ef; font-size: 14px; }
 .q-realm small { color: var(--gold); font-size: 13px; }
 .q-realm:not(:disabled) { border: 2px solid var(--gold); background: rgba(216, 171, 74, 0.12); }
@@ -570,8 +578,8 @@ select {
 .q-realm:disabled { cursor: default; }
 .q-realm:disabled .q-face { filter: grayscale(1) brightness(0.45); border-color: #5a4a7a; }
 .q-lock {
-  position: absolute; top: 46px; left: 50%;
-  width: 44px; height: 44px; margin-left: -22px;
+  position: absolute; top: 28px; left: 50%;
+  width: 36px; height: 36px; margin-left: -18px;
   color: #d9c48f; filter: drop-shadow(0 2px 5px #000);
 }
 .q-realm:disabled strong, .q-realm:disabled em { color: #a99cc2; }
@@ -608,8 +616,18 @@ select {
 @media (max-width: 560px) {
   #battle3d-banner { width: 94%; justify-content: center; white-space: normal; text-align: center; }
   .modal.q-map, .modal.q-realm-sheet { padding: 20px 14px; }
+  .q-lands { display: block; }
+  .q-land { margin-bottom: 14px; }
   .q-realms { grid-template-columns: repeat(2, 1fr); }
   .q-title { flex-direction: column; text-align: center; padding: 0; }
+}
+@media (max-height: 740px) and (min-width: 561px) {      /* the whole map without scrolling */
+  .modal.q-map { padding-top: 16px; padding-bottom: 16px; max-height: 97vh; }
+  .q-lands { gap: 8px 14px; }
+  .q-land h3 { margin-bottom: 4px; }
+  .q-realm { padding: 7px 6px 6px; gap: 1px; }
+  .q-realm .q-face { width: 58px; height: 58px; }
+  .q-lock { top: 20px; width: 32px; height: 32px; margin-left: -16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #quest-splash.show { animation-timing-function: step-end; }

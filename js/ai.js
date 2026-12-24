@@ -339,7 +339,17 @@ const AI = (() => {
     return bestMoveFixed(game, cfg);
   }
 
-  return { bestMove, evaluate, LEVELS };
+  // Every legal move with its score for the side to move. Used by tools/puzzles.
+  function rate(game, depth) {
+    resetSearch(Infinity);
+    return game.legalMoves().map(m => {
+      game.make(m);
+      try { return { m, s: -search(game, depth - 1, -Infinity, Infinity, 1) }; }
+      finally { game.undo(); }
+    });
+  }
+
+  return { bestMove, rate, evaluate, LEVELS };
 })();
 
 if (typeof module !== "undefined") module.exports = AI;
