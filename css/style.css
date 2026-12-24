@@ -569,7 +569,12 @@ select {
 .q-realm:not(:disabled):hover { background: rgba(216, 171, 74, 0.22); }
 .q-realm:disabled { cursor: default; }
 .q-realm:disabled .q-face { filter: grayscale(1) brightness(0.45); border-color: #5a4a7a; }
-.q-realm:disabled strong, .q-realm:disabled em, .q-realm:disabled small { color: #a99cc2; }
+.q-lock {
+  position: absolute; top: 46px; left: 50%;
+  width: 44px; height: 44px; margin-left: -22px;
+  color: #d9c48f; filter: drop-shadow(0 2px 5px #000);
+}
+.q-realm:disabled strong, .q-realm:disabled em { color: #a99cc2; }
 .modal .q-more { margin: 14px 0 0; font-size: 15px; font-style: italic; color: #cfc3e4; }
 .modal.q-realm-sheet .q-more { margin: 0 0 12px; }
 

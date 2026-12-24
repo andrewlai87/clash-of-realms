@@ -429,6 +429,11 @@ const Quests = (() => {
     }
   }
 
+  const LOCK = `<svg class="q-lock" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="2.4"/>
+    <rect x="4.5" y="10.5" width="15" height="11" rx="2" fill="currentColor"/>
+    <path d="M12 14.2a1.5 1.5 0 0 1 .8 2.8v1.8h-1.6V17a1.5 1.5 0 0 1 .8-2.8z" fill="#191226"/></svg>`;
+
   function openMap() {
     const status = P => (P.boss ? "★ Freed" : P.played || P.story ? "In progress" : "Ready to explore");
     const box = open("q-map", `<button class="q-close" aria-label="Close">✕</button><h2>The Realms</h2>
@@ -438,9 +443,9 @@ const Quests = (() => {
           ${face(...r.teacher)}
           <strong>${r.name}</strong><em>${r.idea}</em><small>${status(progress(r))}</small>
         </button>`).join("")}${COMING.map(r => `
-        <button class="q-realm" disabled>
-          ${face(...r.teacher)}
-          <strong>${r.name}</strong><em>${r.idea}</em><small>Coming soon</small>
+        <button class="q-realm" disabled aria-label="${r.name}, ${r.idea}, locked">
+          ${face(...r.teacher)}${LOCK}
+          <strong>${r.name}</strong><em>${r.idea}</em>
         </button>`).join("")}</div>`);
     box.querySelector(".q-close").addEventListener("click", closeSheet);
     for (const b of box.querySelectorAll(".q-realm:not(:disabled)")) b.addEventListener("click", () => openRealm(REALMS[+b.dataset.i]));
