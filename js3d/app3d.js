@@ -248,7 +248,7 @@
 
   // ---------- remembering the game ----------
   // An iPad may close the game while he's looking at something else, so every
-  // move is written down, with the choices he made for this campaign.
+  // move is written down, with the choices he made for this game.
 
   const KEPT = "cor-game-v1";
   let fromStart = true;            // false once a test has set up a position of its own
@@ -340,7 +340,7 @@
     btns.className = "go-btns";
     const again = document.createElement("button");
     again.className = "btn";
-    again.textContent = "⚔ New Campaign";
+    again.textContent = "⚔ New Game";
     again.addEventListener("click", () => { overlay.remove(); openSetup(); });
     const view = document.createElement("button");
     view.className = "btn btn-ghost";
@@ -417,7 +417,7 @@
   $("menu").addEventListener("click", e => { if (e.target === $("menu") || e.target.closest(".q-close")) closeMenu(); });
   window.addEventListener("keydown", e => { if (e.key === "Escape") { closeMenu(); closeSetup(); } });
 
-  // ---------- New Campaign ----------
+  // ---------- New Game ----------
   // Nothing about the game on the board changes until Start is pressed.
 
   function portrait(type, color) {
@@ -437,7 +437,7 @@
     overlay.id = "setup-overlay";
     overlay.innerHTML = `<form class="modal sheet setup" role="dialog" aria-modal="true" aria-labelledby="setup-title">
       <button type="button" class="q-close" aria-label="Close">✕</button>
-      <h2 id="setup-title">New Campaign</h2>
+      <h2 id="setup-title">New Game</h2>
       <fieldset><legend>Who will you face?</legend><div class="cards">${[
         ["ai", "bk", "The Computer", "Pick how strong it is"], ["2p", "wk", "A Friend", "Take turns on this screen"],
       ].map(card("mode", state.mode)).join("")}</div></fieldset>

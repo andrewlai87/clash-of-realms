@@ -282,7 +282,7 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
   box-shadow: none;
 }
 
-/* ---------- menu and New Campaign ---------- */
+/* ---------- menu and New Game ---------- */
 
 .modal-overlay[hidden] { display: none; }
 .modal:focus { outline: none; }
