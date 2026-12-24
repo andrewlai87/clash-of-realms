@@ -64,7 +64,6 @@ const FlatBoard = (() => {
 
   function setSide(color) { side = color; if (last) render(last); }
   function flip() { setSide(side === "w" ? "b" : "w"); }
-  function setHidden(v) { host.classList.toggle("away", v); }
 
   function render(view) {
     last = view;
@@ -134,5 +133,5 @@ const FlatBoard = (() => {
     });
   }
 
-  return { init, render, slide, setSide, flip, setHidden, setOn, glyph, get on() { return on; } };
+  return { init, render, slide, setSide, flip, setOn, glyph, get on() { return on; } };
 })();

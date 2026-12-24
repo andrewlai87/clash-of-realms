@@ -48,7 +48,8 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   trials that adapt to the player (and bring missed puzzles back days later),
   and a mixed boss with no clues. Everything built is open from the start. No
   timers, accounts, or ads; progress stays on the device.
-- **Flat view** — one tap swaps to a top-down board with standard symbols.
+- **Flat view** — one tap swaps to a top-down board with standard symbols and no
+  battle scenes.
 - **Fantasy piece art** — every piece is hand-drawn SVG, palette-swapped per
   faction. Promotion and game-over screens are themed to match.
 - **Synthesized sound** — sword clangs, spell blasts, and victory fanfares

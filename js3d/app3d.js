@@ -33,7 +33,10 @@
   const capturedB = document.getElementById("captured-b");
 
   Board3D.init(document.getElementById("board3d"), onSquareClick);
-  FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, () => refreshMarkers());
+  FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, () => {
+    if (FlatBoard.on) Battle3D.skip();       // switching to the flat view ends a fight in progress
+    refreshMarkers();
+  });
 
   // ---------- status / trays ----------
 
@@ -153,24 +156,26 @@
     const capSq = move.flags === "ep" ? move.to + (attacker[0] === "w" ? 8 : -8) : move.to;
     const victim = game.board[capSq];
 
-    if (victim && battle) {
-      FlatBoard.setHidden(true);        // the flat view steps aside for the fight
+    const flat = FlatBoard.on;          // the flat view is for thinking: no fights, and no waiting for figures nobody can see
+    if (flat) {
+      victim ? Sound.clang() : Sound.move();
+      await FlatBoard.slide(move);
+    } else if (victim && battle) {
       await Battle3D.play(move, game);
     } else if (victim) {
       Sound.clang();
-      await Promise.all([Board3D.quickCapture(move, capSq), FlatBoard.slide(move)]);
+      await Board3D.quickCapture(move, capSq);
     } else {
       Sound.move();
-      await Promise.all([Board3D.animateMove(move, game), FlatBoard.slide(move)]);
+      await Board3D.animateMove(move, game);
     }
 
     game.make(move);
-    Board3D.commitMove(move, game);
+    flat ? Board3D.syncTo(game) : Board3D.commitMove(move, game);
     state.lastMove = move;
     state.selected = null;
     state.busy = false;
     refreshMarkers();
-    FlatBoard.setHidden(false);
   }
 
   async function executeMove(move) {

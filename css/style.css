@@ -454,10 +454,8 @@ select {
   z-index: 2;
   padding: 2.2%;
   background: linear-gradient(145deg, #5a4028, #3a2916 60%, #2b1d0e);
-  transition: opacity 0.25s;
 }
 #flatboard[hidden] { display: none; }
-#flatboard.away { opacity: 0; pointer-events: none; }
 .fb-grid {
   position: relative;
   display: grid;
