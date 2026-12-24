@@ -1795,6 +1795,21 @@ const Pieces3D = (() => {
     const g = rigUp(char, clips, type, color, scale, null, lift + 0.3);
     g.userData.flyer = true;
     g.userData.fireDive = true;
+    // for her attack: the bones along each wing from shoulder to tip, a way to
+    // hold the wings at a moment of the beat (0.83 s: up at 0, folded at 0.42,
+    // spread at 0.75; null lets them beat again), and a way to make her blaze
+    g.userData.wings = ["Left", "Right"].map(side => [0, 1, 2, 6, 7, 8].map(n => {
+      let bone = null;
+      root.traverse(o => { if (o.isBone && o.name.startsWith("B_" + side + "_Wing_" + n + "_")) bone = o; });
+      return bone;
+    }).filter(Boolean));
+    g.userData.wingPose = t => {
+      g.userData.mixer.timeScale = t === null ? 1 : 0;
+      if (t !== null) for (const a of Object.values(g.userData.actions)) a.time = t;
+    };
+    const skins = [];
+    root.traverse(o => { if (o.isMesh && o.material.emissive) skins.push([o.material, o.material.emissiveIntensity]); });
+    g.userData.blaze = k => { for (const [m, i] of skins) m.emissiveIntensity = i * (1 + k * 0.2); };
     g.userData.ashDeath = true;
     g.userData.lift = lift;
     // tongues of sunfire streaming off the bird

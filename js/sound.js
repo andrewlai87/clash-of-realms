@@ -202,6 +202,12 @@ const Sound = (() => {
       voice({ f0: 165, f1: 58, dur: dur * 0.8, vol: 0.2, attack: 0.03, wobble: 20, rate: 33, cutoff: 1100 });
       flameJet(dur, 0, 1);
     },
+    // ...or catches fire herself: a rush of air drawn in, and flame taking hold
+    ignite(dur = 1) {
+      sweep({ dur, f0: 260, f1: 2400, q: 1, vol: 0.16, attack: dur * 0.8 });
+      sweep({ dur, f0: 140, f1: 480, q: 0.5, vol: 0.4, attack: dur * 0.7, type: "lowpass" });
+      crackle(dur, 0.1, 0.12);
+    },
     // a firebird's cry
     screech() {
       voice({ f0: 1500, f1: 2700, dur: 0.16, vol: 0.07, attack: 0.02, wobble: 60, rate: 38, cutoff: 6000 });

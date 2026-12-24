@@ -525,6 +525,7 @@ const Battle3D = (() => {
     return new THREE.CanvasTexture(c);
   })();
   const SUNFIRE = [0xffe08a, 0xffc24a, 0xffa520];        // the phoenix burns white-gold
+  const EMBERFIRE = [0xffa030, 0xff7a18, 0xff5210];      // deeper, so it shows against her gold
   const DRAGONFIRE = [0xffc45a, 0xff7a1e, 0xff3a12];     // the wyvern burns orange-red
 
   // one drifting puff of flame (or smoke): swells, then fades
@@ -534,6 +535,7 @@ const Battle3D = (() => {
       ? { map: PUFF_TEX, color: hex, transparent: true, opacity: 0.5, depthWrite: false }
       : { map: PUFF_TEX, color: hdr(hex, 1.25), transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
     const top = m.material.opacity;
+    m.layers.set(1);                          // light and haze: the soft-shading pass must not take it for something solid
     m.position.copy(pos);
     m.scale.setScalar(size * 0.12);
     Board3D.scene.add(m);
@@ -724,47 +726,204 @@ const Battle3D = (() => {
     }).then(() => discard(pile));
   }
 
+  // a soft halo of light, for the heart of a fire
+  function halo(hex, k, opacity) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: PUFF_TEX, color: hdr(hex, k), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    m.layers.set(1);
+    return m;
+  }
+
+  // fire bursting out along the ground from a square
+  function fireWave(pos, colors) {
+    if (skipped) return;
+    for (let i = 0; i < 54; i++) {
+      const a = (i / 54) * Math.PI * 2 + Math.random() * 0.1, v = 1.9 + Math.random() * 1.1;
+      puff(new THREE.Vector3(pos.x + Math.cos(a) * 0.18, 0.1 + Math.random() * 0.08, pos.z + Math.sin(a) * 0.18),
+        new THREE.Vector3(Math.cos(a) * v, 0.1, Math.sin(a) * v), pick(colors), 1.1 + Math.random() * 0.8, 0.45 + Math.random() * 0.2);
+    }
+  }
+
+  // a pillar of flame roaring up from a square
+  function firePillar(pos, ms, colors) {
+    if (skipped) return;
+    let left = ms / 1000, acc = 0;
+    const total = left;
+    Board3D.addEffect(dt => {
+      left -= dt; acc += dt;
+      if (left <= 0 || skipped) return false;
+      const k = Math.sqrt(left / total);                  // it sinks as it burns out
+      while (acc > 0.005) {
+        acc -= 0.005;
+        const a = Math.random() * Math.PI * 2, r = Math.random() * 0.24;
+        puff(new THREE.Vector3(pos.x + Math.cos(a) * r, 0.1, pos.z + Math.sin(a) * r),
+          new THREE.Vector3(Math.cos(a) * 0.25, (1.9 + Math.random() * 2) * k, Math.sin(a) * 0.25), pick(colors), 1.1 + Math.random() * 1.1, 0.55 + Math.random() * 0.2);
+      }
+      if (Math.random() < 0.12) puff(new THREE.Vector3(pos.x, 1.2, pos.z).add(jitter(0.4)), new THREE.Vector3(0, 0.7, 0), 0x15100e, 1.5, 1.2, true);
+      return true;
+    });
+  }
+
+  // The phoenix's attack. She rises and sets herself alight, wings first; falls
+  // on her prey as a comet; and climbs out of the blaze with her wings flung open.
+  async function sunDive(atk, def, dir) {
+    const u = atk.userData, lift = u.lift || 0;
+    const up = atk.position.clone(), top = up.y + 0.22;
+    const heart = () => new THREE.Vector3(0, lift + 0.42, 0).applyQuaternion(atk.quaternion).add(atk.position);
+    const light = Board3D.glow(0xffb347, 0, 8), core = halo(0xff9a30, 0.9, 0);
+    if (!skipped) Board3D.scene.add(light, core);
+    const from = new THREE.Vector3(), to = new THREE.Vector3();
+    let acc = 0, last = performance.now();
+    // how many puffs are due since the last frame, at so many a second
+    const due = rate => {
+      const now = performance.now();
+      acc += Math.min(0.1, (now - last) / 1000) * rate;
+      last = now;
+      const n = Math.floor(acc);
+      acc -= n;
+      return n;
+    };
+    // flame along the wings, reaching out from the shoulders: 0 = shoulder, 1 = tip.
+    // The feathers run on well past the last bone, so the final stretch is longer.
+    const wingFire = (n, reach, vel, size, life) => {
+      for (let i = 0; i < n; i++) {
+        const wing = pick(u.wings), last = wing.length - 2;
+        const at = Math.pow(Math.random(), 0.5) * reach * (last + 2.1), k = Math.min(last, Math.floor(at));
+        wing[k].getWorldPosition(from);
+        wing[k + 1].getWorldPosition(to);
+        puff(from.lerp(to, at - k).add(jitter(0.12)), vel.clone().add(jitter(0.25)), pick(EMBERFIRE), size * (0.6 + Math.random() * 0.6), life);
+      }
+    };
+    // and over the rest of her, beak to tail
+    const ahead = new THREE.Vector3();
+    const bodyFire = (n, vel, size, life) => {
+      ahead.set(0, 0, -1).applyQuaternion(atk.quaternion);
+      for (let i = 0; i < n; i++) {
+        puff(heart().addScaledVector(ahead, 0.45 - Math.random() * 1.2).add(jitter(0.5)), vel.clone().add(jitter(0.3)), pick(EMBERFIRE), size * (0.6 + Math.random() * 0.7), life);
+      }
+    };
+    const shine = k => {
+      const f = 0.9 + Math.random() * 0.2;
+      light.position.copy(heart()).setY(Math.max(1.1, atk.position.y + lift + 0.42));
+      light.intensity = 1.1 * k * f;
+      core.position.copy(heart());
+      core.scale.setScalar(1.7 * k * f);
+      core.material.opacity = 0.22 * k;
+      u.blaze(k);
+    };
+
+    try {
+      // 1. ignite: a slow lift of the wings, and fire running out along them
+      Sound.ignite(1);
+      const s = { t: 0 };
+      await Promise.all([
+        tw(atk.position, { y: top }, { duration: 950, easing: "out" }),
+        tw(atk.rotation, { x: 0.3 }, { duration: 950, easing: "inOut" }),
+        tw(s, { t: 1 }, {
+          duration: 950,
+          onUpdate: () => {
+            if (skipped) return;
+            u.wingPose(0.6 + 0.2 * s.t);
+            shine(s.t * 0.8);
+            const n = due(110 + 230 * s.t * s.t);
+            wingFire(Math.ceil(n * 0.7), Math.min(1, 0.15 + s.t * 1.3), new THREE.Vector3(0, 0.75, 0), 0.65 + 0.25 * s.t, 0.5);
+            if (s.t > 0.35) bodyFire(Math.floor(n * 0.45), new THREE.Vector3(0, 0.8, 0), 0.8, 0.45);
+            if (Math.random() < 0.4) {                     // the air itself is drawn in
+              const c = heart(), p = c.clone().add(jitter(1).normalize().multiplyScalar(0.9));
+              puff(p, c.sub(p).multiplyScalar(2.6), pick(SUNFIRE), 0.35, 0.34);
+            }
+          },
+        }),
+      ]);
+
+      // 2. dive: wings folded, a comet with its tail hanging in the air behind
+      Sound.screech();
+      Sound.fire();
+      const d = { t: 0 }, was = heart(), prev = heart(), pace = new THREE.Vector3();
+      let clock = performance.now();
+      await Promise.all([
+        tw(atk.position, { x: def.position.x - dir.x * 0.62, z: def.position.z - dir.z * 0.62, y: 0.42 - lift }, { duration: 440, easing: "in" }),
+        tw(atk.rotation, { x: -0.6 }, { duration: 300, easing: "inOut" }),
+        tw(d, { t: 1 }, {
+          duration: 440,
+          onUpdate: () => {
+            if (skipped) return;
+            u.wingPose(0.8 + 0.42 * Math.min(1, d.t * 1.6));
+            shine(0.8 + 0.4 * d.t);
+            // laid down by distance, not time, so the trail is even however fast she falls
+            const now = heart(), n = Math.floor(was.distanceTo(now) / 0.024);
+            for (let i = 0; i < n; i++) {
+              const p = was.clone().lerp(now, i / n);
+              puff(p.clone().add(jitter(0.42)), dir.clone().multiplyScalar(-0.4).add(jitter(0.35)), pick(EMBERFIRE), 0.8 + Math.random() * 0.7, 0.4);
+              if (i % 2 === 0) puff(p.add(jitter(0.2)), jitter(0.15), pick(DRAGONFIRE), 0.6 + Math.random() * 0.45, 0.9);      // the trail that lingers
+            }
+            if (n) was.copy(now);
+            // wrapped around her: these flames fall with her, at nearly her own speed
+            const t = performance.now(), here = heart(), m = due(330);
+            if (t > clock) pace.copy(here).sub(prev).multiplyScalar(850 / (t - clock));
+            prev.copy(here); clock = t;
+            wingFire(m >> 1, 0.8, pace, 0.75, 0.26);
+            bodyFire(m >> 1, pace, 0.85, 0.26);
+          },
+        }),
+      ]);
+
+      // 3. impact
+      const hit = hitPoint(def);
+      Sound.whoomp();
+      Sound.boom();
+      Sound.thud();
+      flashLight(hit.clone().setY(1.5), 0xffa838, 5, 700, 9);
+      for (let i = 0; i < 26; i++) {                         // embers thrown wide
+        const v = jitter(1).normalize().multiplyScalar(1.2 + Math.random() * 1.6);
+        puff(hit.clone(), v.setY(Math.abs(v.y) + 0.4), pick(EMBERFIRE), 0.22 + Math.random() * 0.12, 0.7 + Math.random() * 0.5);
+      }
+      fireWave(def.position, EMBERFIRE);
+      firePillar(def.position, 800, EMBERFIRE);
+      burnOn(def, 1700, SUNFIRE);
+      scorch(def.position);
+      Board3D.shake(0.2);
+      flashHit(def, 0xff9a2a);
+      clip(def, "Hit_A");
+      await pause(130);
+
+      // 4. out of the fire, wings flung wide
+      Sound.wingbeat();
+      const r = { t: 0 };
+      last = performance.now();
+      await Promise.all([
+        tw(atk.position, { x: up.x, z: up.z, y: top }, { duration: 560, easing: "out" }),
+        tw(atk.rotation, { x: 0.34 }, { duration: 420, easing: "out" }),
+        tw(r, { t: 1 }, {
+          duration: 820,
+          onUpdate: () => {
+            if (skipped) return;
+            u.wingPose(1.42 + 0.17 * Math.min(1, r.t * 2.2));
+            shine(1.1 * (1 - r.t * 0.75));
+            const n = due(420 * (1 - r.t * 0.8));
+            wingFire(Math.ceil(n * 0.7), 1, new THREE.Vector3(0, 0.2, 0), 0.95, 0.45);
+            bodyFire(Math.floor(n * 0.3), new THREE.Vector3(0, -0.2, 0), 0.8, 0.4);
+          },
+        }),
+      ]);
+    } finally {
+      Board3D.scene.remove(light);
+      discard(core);
+      u.blaze(0);
+      u.wingPose(null);
+    }
+    await tw(atk.rotation, { x: 0 }, { duration: 200, easing: "out" });
+  }
+
   // dive onto the defender, strike, and pull back up
   async function swoopStrike(atk, def, dir, glowColor) {
     const up = atk.position.clone();
-    const fire = !!atk.userData.fireDive, lift = atk.userData.lift || 0;
     await tw(atk.rotation, { x: 0.35 }, { duration: 200, easing: "out" });     // rear back
-    if (fire) { Sound.screech(); Sound.fire(); }
-    // the phoenix becomes a ball of sunfire as it falls
-    let ball = null;
-    if (fire && !skipped) {
-      ball = new THREE.Group();
-      ball.add(glowMesh(new THREE.SphereGeometry(0.3, 20, 14), 0xffa520, 0.8, 0.28), glowMesh(new THREE.SphereGeometry(0.17, 16, 12), 0xffd27a, 1.3, 0.4));
-      ball.position.y = lift + 0.5;
-      ball.scale.setScalar(0.1);
-      atk.add(ball);
-    }
     await Promise.all([
-      tw(atk.position, { x: def.position.x - dir.x * 0.35, z: def.position.z - dir.z * 0.35, y: fire ? 0.35 - lift : 0.3 }, {
-        duration: fire ? 300 : 230, easing: "in",
-        onUpdate: () => {
-          if (!fire || skipped) return;
-          ball.scale.setScalar(Math.min(1.1, ball.scale.x + 0.12) * (0.9 + Math.random() * 0.2));
-          // a comet tail of flame behind the dive
-          for (let i = 0; i < 2; i++) {
-            puff(atk.position.clone().add(new THREE.Vector3(0, lift + 0.5, 0)).add(jitter(0.4)),
-              dir.clone().multiplyScalar(-1.2).add(jitter(0.5)), pick(SUNFIRE), 0.9 + Math.random() * 0.7, 0.5);
-          }
-        },
-      }),
-      tw(atk.rotation, { x: -0.5 }, { duration: fire ? 300 : 230, easing: "in" }),
+      tw(atk.position, { x: def.position.x - dir.x * 0.35, z: def.position.z - dir.z * 0.35, y: 0.3 }, { duration: 230, easing: "in" }),
+      tw(atk.rotation, { x: -0.5 }, { duration: 230, easing: "in" }),
     ]);
-    if (fire) {
-      Sound.whoomp();
-      fireBlast(hitPoint(def), 0xffc24a);
-      fireRing(def.position, 1100, SUNFIRE);
-      burnOn(def, 1300, SUNFIRE);
-      if (ball) {
-        const b = ball, e = { k: b.scale.x };
-        Tween.to(e, { k: 0.05 }, { duration: 420, easing: "out", onUpdate: () => b.scale.setScalar(e.k) })
-          .then(() => { atk.remove(b); b.traverse(o => { if (o.material) o.material.dispose(); }); });
-      }
-    }
     Sound.thud();
     Sound.clang();
     Board3D.spawnBurst(hitPoint(def), glowColor, 20, 3.2);
@@ -1103,7 +1262,7 @@ const Battle3D = (() => {
     const mid = stop.clone().lerp(D, 0.5).setY(0);
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     if (perp.dot(Board3D.camera.position.clone().sub(mid)) < 0) perp.negate();
-    const camPos = mid.clone().add(perp.multiplyScalar(3.2 + fightGap * 0.65)).add(new THREE.Vector3(0, 1.9, 0));
+    const camPos = mid.clone().add(perp.multiplyScalar(3.2 + fightGap * 0.65 + (atk.userData.fireDive ? 0.9 : 0))).add(new THREE.Vector3(0, 1.9, 0));
     const camRestore = Board3D.cinematicRestore;
     // clear the shot: hide bystanders standing between the camera and the fight
     const hidden = [];
@@ -1123,7 +1282,7 @@ const Battle3D = (() => {
         }
       }
     }
-    if (!skipped) await Board3D.cinematicTo(camPos, mid.clone().add(new THREE.Vector3(0, 0.55, 0)), 620);
+    if (!skipped) await Board3D.cinematicTo(camPos, mid.clone().add(new THREE.Vector3(0, atk.userData.fireDive ? 0.95 : 0.55, 0)), 620);
 
     // square off
     await Promise.all([faceYaw(atk, Board3D.yawFor(dir)), faceYaw(def, Board3D.yawFor(dir.clone().negate()))]);
@@ -1161,6 +1320,7 @@ const Battle3D = (() => {
     const glowColor = Pieces3D.palette(attackerPiece[0]).glow;
     if (spell) await SPELL_FN[spell](atk, def, dir, SPELL_COLOR[spell]);
     else if (flyer && atk.userData.breath) await breathStrike(atk, def);
+    else if (atk.userData.fireDive) await sunDive(atk, def, dir);
     else if (flyer) await swoopStrike(atk, def, dir, glowColor);
     else if (atk.userData.roots) await rootStrike(atk, def, dir);
     else if (atk.userData.slam) await branchSlam(atk, def, dir);
