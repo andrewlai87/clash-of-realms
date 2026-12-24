@@ -25,6 +25,9 @@ try:
         elif 'hangingPiece' in th and nm<=2 and 'fork' not in th and not mate: ks.append('hang')
         if 'pin' in th and nm in(2,3) and 'fork' not in th and not mate: ks.append('pin')
         if 'backRankMate' in th and nm<=3: ks.append('back')
+        if 'skewer' in th and nm in(2,3) and not mate: ks.append('skewer')
+        if ('discoveredAttack' in th or 'discoveredCheck' in th) and nm in(2,3) and not mate: ks.append('reveal')
+        if 'sacrifice' in th and nm in(2,3): ks.append('gift')
         # the moment before these blunders, someone was missing a threat (see threats.js)
         if 'mateIn1' in th or 'hangingPiece' in th and nm<=2 and not mate: ks.append('threat')
         for k in ks:

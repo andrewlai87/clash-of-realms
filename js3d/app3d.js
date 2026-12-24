@@ -156,22 +156,29 @@
   const SQ = i => "abcdefgh"[i % 8] + (8 - Math.floor(i / 8));
   let hintId = 0;
 
+  function thinking(on) { document.getElementById("btn-hint").classList.toggle("thinking", on); }
+
   function clearHint() {
     hintId++;
+    thinking(false);
     state.hint = null;
     Board3D.setHint(null);
     syncFlat();
     if (statusMsg.textContent.startsWith("💡")) statusMsg.textContent = "";
   }
 
+  const HINT_MS = 500;
+
   async function showHint() {
-    if (!assembled || state.busy || state.over) return;
+    if (!assembled || state.busy || state.over || document.querySelector("#btn-hint.thinking")) return;
     if (state.mode === "ai" && game.turn !== state.playerColor) return;
     const id = ++hintId;
     statusMsg.textContent = "Your advisors confer…";
-    await new Promise(r => setTimeout(r, 30));      // let the message paint before the search
-    const move = await AI.bestMove(game, "warlord");
-    if (id !== hintId || state.busy || !move) return;     // the position moved on while we thought
+    thinking(true);
+    const move = await AI.bestMove(game, "warlord", HINT_MS);
+    if (id !== hintId) return;                            // the position moved on while we thought
+    thinking(false);
+    if (state.busy || !move) return;
     state.selected = null;
     state.hint = move;
     refreshMarkers();
@@ -471,8 +478,6 @@
   $("toggle-battles").addEventListener("change", e => { state.battles = e.target.checked; keep(); });
   $("toggle-sound").addEventListener("change", e => { Sound.setMuted(!e.target.checked); });
   $("toggle-sound").checked = !Sound.muted;
-  $("toggle-scene").checked = Scenery3D.enabled;
-  $("toggle-scene").addEventListener("change", e => { e.target.checked = Board3D.setScenery(e.target.checked); });
   $("toggle-gfx").checked = Gfx3D.rich;
   $("toggle-gfx").disabled = !Gfx3D.supported;
   $("toggle-gfx").addEventListener("change", e => { e.target.checked = Board3D.setRichGraphics(e.target.checked); });
@@ -491,6 +496,7 @@
     // set the player's own game aside and hand the board to a quest
     enter(onMove) {
       if (quest.on) { quest.onMove = onMove; return; }
+      clearHint();                      // one still being thought out belongs to his own game
       quest.saved = { g: copyOf(game), lastMove: state.lastMove, over: state.over };
       Object.assign(quest, { on: true, locked: true, onMove });
       state.over = false;

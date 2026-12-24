@@ -20,6 +20,25 @@ const Gfx3D = (() => {
   let hideInDepth = [];      // groups (markers) that shouldn't occlude
   const EXPOSURE = 1.25;
 
+  // Only things that give off light glow. A sunlit surface, however white, is
+  // eased off below GLOW, the brightness where bloom begins; fire, magic and
+  // lamps are drawn brighter than that. (With rich graphics off there is no
+  // bloom, and surfaces are left as they are.)
+  const GLOW = 1.3;
+  for (const kind of ["standard", "physical"]) {
+    const lib = THREE.ShaderLib[kind], sum = "vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;";
+    if (!lib.fragmentShader.includes(sum)) console.warn("glow: surface shader has changed:", kind);
+    lib.fragmentShader = lib.fragmentShader.replace(sum, `
+      vec3 lit = totalDiffuse + totalSpecular;
+      #ifndef TONE_MAPPING
+        float peak = max(max(lit.r, lit.g), lit.b);
+        if (peak > 0.8) lit *= (0.8 + ${(GLOW - 0.8).toFixed(2)} * (1.0 - exp((0.8 - peak) / ${(GLOW - 0.8).toFixed(2)}))) / peak;
+      #endif
+      vec3 outgoingLight = lit + totalEmissiveRadiance;`);
+  }
+  // [strength, spread] of the glow: gentle while he thinks, full in a fight
+  const CALM = [0.5, 0.35], FIGHT = [0.6, 0.6];
+
   // ---------- textures ----------
 
   const texLoader = new THREE.TextureLoader();
@@ -30,6 +49,7 @@ const Gfx3D = (() => {
     dark_wood_diff: "#5c2b17", dark_wood_nor_gl: "#7f7fff", dark_wood_arm: "#f5a101",
     oak_veneer_01_diff: "#a17e57", oak_veneer_01_nor_gl: "#7f7fff", oak_veneer_01_arm: "#fa8803",
     monastery_stone_floor_diff: "#655647", monastery_stone_floor_nor_gl: "#7f7fff", monastery_stone_floor_arm: "#e7d501",
+    meadow_diff: "#6f7149",
   };
 
   function tex(file, srgb) {
@@ -317,7 +337,8 @@ const Gfx3D = (() => {
       uDof: { value: 0 }, uFocus: { value: 10 }, uMaxBlur: { value: 9 },
       uExposure: { value: EXPOSURE },
     }));
-    bloom = new THREE.UnrealBloomPass(new THREE.Vector2(4, 4), 0.55, 0.6, 1.0);
+    bloom = new THREE.UnrealBloomPass(new THREE.Vector2(4, 4), CALM[0], CALM[1], GLOW);
+    bloom.highPassUniforms.smoothWidth.value = 0.25;
     return true;
   }
 
@@ -391,6 +412,8 @@ const Gfx3D = (() => {
       // 4. beauty x AO, then bloom added on top
       renderer.setRenderTarget(postRT);
       combineQuad.render(renderer);
+      bloom.strength = CALM[0] + (FIGHT[0] - CALM[0]) * dof;
+      bloom.radius = CALM[1] + (FIGHT[1] - CALM[1]) * dof;
       bloom.render(renderer, null, postRT, 0, false);
       // 5. depth of field, vignette, tone mapping -> screen
       const u = finalQuad.material.uniforms;
@@ -414,7 +437,7 @@ const Gfx3D = (() => {
   }
 
   return {
-    init, resize, render, setRich, pbr, remapUV, fuse,
+    init, resize, render, setRich, tex, pbr, remapUV, fuse,
     setSpare: on => { spare = !!on; },
     get spare() { return spare; },
     get rich() { return rich; },

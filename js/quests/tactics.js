@@ -82,6 +82,47 @@ const Tactics = (() => {
     return out;
   }
 
+  const RAYS = { b: [[-1, -1], [-1, 1], [1, -1], [1, 1]], r: [[-1, 0], [1, 0], [0, -1], [0, 1]] };
+  RAYS.q = RAYS.b.concat(RAYS.r);
+
+  // the pieces met along each line of the rook, bishop or queen on `by`, nearest first
+  function lines(B, by) {
+    return (B[by] && RAYS[B[by][1]] || []).map(([dy, dx]) => {
+      const out = [];
+      for (let y = (by >> 3) + dy, x = (by & 7) + dx; y >= 0 && y < 8 && x >= 0 && x < 8; y += dy, x += dx) if (B[y * 8 + x]) out.push(y * 8 + x);
+      return out;
+    });
+  }
+
+  // A skewer is a pin turned round: the big piece is in front, and when it steps
+  // aside, the one behind is lost. Every skewer by the piece on `by`.
+  function skewers(B, by) {
+    const out = [];
+    for (const [front, behind] of lines(B, by)) {
+      if (behind === undefined || B[front][0] === B[by][0] || B[behind][0] === B[by][0]) continue;
+      const f = B[front][1], b = B[behind][1];
+      if (b === "p" || b === "k" || VALUE[f] <= VALUE[b] || !(f === "k" || VALUE[f] > VALUE[B[by][1]] || !defended(B, front, by))) continue;
+      out.push({ by, front, behind });
+    }
+    return out;
+  }
+
+  // A discovered attack: something stepped off `from` (to `to`), and the piece
+  // hidden behind it now hits an enemy. Returns [{ by, target }].
+  function reveals(B, from, to) {
+    const me = B[to][0], out = [];
+    for (let by = 0; by < 64; by++) {
+      if (!B[by] || B[by][0] !== me || by === to || !RAYS[B[by][1]]) continue;
+      for (const [target] of lines(B, by)) {
+        if (target === undefined || B[target][0] === me || B[target][1] === "p") continue;
+        // is `from` on the way?
+        const dy = (target >> 3) - (by >> 3), dx = (target & 7) - (by & 7), n = Math.max(Math.abs(dy), Math.abs(dx));
+        for (let i = 1; i < n; i++) if (by + (dy / n) * i * 8 + (dx / n) * i === from) out.push({ by, target });
+      }
+    }
+    return out;
+  }
+
   // A back-rank mate: the king is checked along his own home row, and his own
   // men block the way out. Returns { king, by, walls } or null.
   function backRank(game) {
@@ -152,7 +193,7 @@ const Tactics = (() => {
     };
   }
 
-  return { VALUE, attacksFrom, defended, forkTargets, pins, backRank, wallsOf, runner, findMove, winsMaterial, mirror };
+  return { VALUE, attacksFrom, defended, forkTargets, pins, skewers, reveals, backRank, wallsOf, runner, findMove, winsMaterial, mirror };
 })();
 
 if (typeof module !== "undefined") module.exports = Tactics;

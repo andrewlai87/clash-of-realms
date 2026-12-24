@@ -38,8 +38,8 @@ const Quests = (() => {
   for (const realm of REALMS) {
     for (const set in realm.puzzles || {}) {
       realm.puzzles[set] = realm.puzzles[set].map(([id, fen, moves, rating, kind, key, sq, use, threat, good]) => {
-        // guided puzzles are always led by the Ivory teacher
-        if (set === "guided" && fen.split(" ")[1] === "w") {
+        // guided puzzles are always led from the teacher's side (the enemy moves first)
+        if (set === "guided" && fen.split(" ")[1] === realm.teacher[1]) {
           ({ fen, moves } = Tactics.mirror(fen, moves));
           if (sq) sq = sq[0] + (9 - +sq[1]);
         }
@@ -130,7 +130,8 @@ const Quests = (() => {
     return `<img class="q-face" src="${faces[k]}" alt="">`;
   }
 
-  let ui = null, current = REALMS[0];
+  let ui = null;
+  let current = null;                  // the realm last played, which the Quests button goes back to
   function panel({ title, teacher, count, boss }) {
     const el = $("quest-panel");
     el.hidden = false;
@@ -155,7 +156,7 @@ const Quests = (() => {
       ui.row.appendChild(b);
     }
   }
-  const leaveBtn = ["Leave", () => leave().then(() => openRealm(current)), true];
+  const leaveBtn = ["Back to my game", () => leave(), true];
   const pressed = label => new Promise(r => buttons([[label, r], leaveBtn]));
 
   function splash(text) {
@@ -176,7 +177,7 @@ const Quests = (() => {
   const NAMES = Pieces.NAMES;
   const nameAt = sq => NAMES[Realm.game.board[sq]];
 
-  const LOUD = { fork: Sound.whoomp, pin: Sound.zap, threat: Sound.roar, shield: Sound.magic, march: Sound.magic, box: Sound.zap };
+  const LOUD = { fork: Sound.whoomp, pin: Sound.zap, threat: Sound.roar, shield: Sound.magic, march: Sound.magic, box: Sound.zap, skewer: Sound.zap, reveal: Sound.clash, gift: Sound.magic };
   function show(mark, loud) {
     if (!mark) return hide();
     Realm.show({ mark });
@@ -389,19 +390,20 @@ const Quests = (() => {
 
   const progress = realm => save[realm.id];
   const goal = realm => ({ rounds: realm.rounds || TRIALS, pass: realm.pass || TRIALS_PASS });
-  const toMap = realm => ["Back to the map", () => openRealm(realm), true];
+  // every finishing screen offers both (the board is already back by then)
+  const ways = [["All realms", openMap, true], ["Back to my game", () => {}, true]];
 
   const lesson = realm => stage(async still => {
-    const L = realm.lesson, g = Realm.game;
+    const L = realm.lesson, g = Realm.game, side = realm.teacher[1];
     current = realm;
     panel({ title: L.title, teacher: realm.teacher });
     ui.side.textContent = realm.who;
     hide();
-    await still(Realm.load(L.fen, "w"));
+    await still(Realm.load(L.fen, side));
     for (const s of L.steps) {
       hide();
       Realm.show({ hint: null });
-      if (s.load) await still(Realm.load(s.load, "w"));
+      if (s.load) await still(Realm.load(s.load, side));
       if (s.play) buttons([leaveBtn]);
       for (const u of s.play ? s.play.split(" ") : []) await still(Realm.play(Tactics.findMove(g, u), !!s.fight && Realm.battles));
       if (s.hint) Realm.show({ hint: { from: Engine.sqIndex(s.hint.slice(0, 2)), to: Engine.sqIndex(s.hint.slice(2)) } });
@@ -429,7 +431,7 @@ const Quests = (() => {
     progress(realm).guided = true;
     store();
     leave();
-    sheet(`${realm.guided.title} complete!`, realm.guided.done, [["⚔ Begin the trials", () => trials(realm)], toMap(realm)]);
+    sheet(`${realm.guided.title} complete!`, realm.guided.done, [["⚔ Begin the trials", () => trials(realm)], ...ways]);
   });
 
   const trials = realm => stage(async still => {
@@ -457,8 +459,8 @@ const Quests = (() => {
     Sound.fanfare();
     const score = `You ${realm.puzzles ? "solved" : "won"} <b>${firsts} of ${rounds}</b> on the first try.`;
     const fight = [`🛡 Face ${boss.name.replace(/^The /, "the ")}`, () => bossFight(realm)], again = ["Train again", () => trials(realm), true];
-    if (pass) sheet("The trials are won!", `${score}${P.boss ? "" : ` You're ready for ${boss.full}.`}`, [fight, again, toMap(realm)]);
-    else sheet("Good training!", `${score} Get ${need} to earn the star. Take your time on each one: there is no clock.${realm.puzzles ? " The ones you missed will come back in a few days." : ""}`, [["Try again", () => trials(realm)], toMap(realm)]);
+    if (pass) sheet("The trials are won!", `${score}${P.boss ? "" : ` You're ready for ${boss.full}.`}`, [fight, again, ...ways]);
+    else sheet("Good training!", `${score} Get ${need} to earn the star. Take your time on each one: there is no clock.${realm.puzzles ? " The ones you missed will come back in a few days." : ""}`, [["Try again", () => trials(realm)], ...ways]);
   });
 
   const bossFight = realm => stage(async still => {
@@ -491,10 +493,11 @@ const Quests = (() => {
     leave();
     if (firstWin) showPrizes();
     if (win) {
+      current = null;                   // this realm is free, so the map comes next
       Sound.fanfare();
-      sheet(boss.won, `You broke <b>${broken} of ${BOSS}</b> shields, and nobody told you what to look for. That's real chess.${firstWin ? `<br><br>Your prize: ${realm.prize.text}` : ""}`, [["Choose a realm", openMap], ["Fight again", () => bossFight(realm), true]]);
+      sheet(boss.won, `You broke <b>${broken} of ${BOSS}</b> shields, and nobody told you what to look for. That's real chess.${firstWin ? `<br><br>Your prize: ${realm.prize.text}` : ""}`, [["Choose a realm", openMap], ["Fight again", () => bossFight(realm), true], ways[1]]);
     } else {
-      sheet(boss.lost, `You broke <b>${broken} of ${BOSS}</b> shields and need ${BOSS_PASS}. ${boss.advice || "In every position, look at checks, captures and threats before you choose."}`, [["Rematch", () => bossFight(realm)], ["Train first", () => trials(realm), true], toMap(realm)]);
+      sheet(boss.lost, `You broke <b>${broken} of ${BOSS}</b> shields and need ${BOSS_PASS}. ${boss.advice || "In every position, look at checks, captures and threats before you choose."}`, [["Rematch", () => bossFight(realm)], ["Train first", () => trials(realm), true], ...ways]);
     }
   });
 
@@ -508,6 +511,9 @@ const Quests = (() => {
     screen = document.createElement("div");
     screen.className = "modal-overlay";
     screen.innerHTML = `<div class="modal ${cls}" role="dialog" aria-modal="true">${html}</div>`;
+    // a tap outside closes it, but not the second tap of a double tap that opened it
+    const shown = performance.now();
+    screen.addEventListener("click", e => { if (e.target === e.currentTarget && performance.now() - shown > 600) closeSheet(); });
     document.body.appendChild(screen);
     return screen.firstChild;
   }
@@ -523,32 +529,23 @@ const Quests = (() => {
     }
   }
 
-  const LOCK = `<svg class="q-lock" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="2.4"/>
-    <rect x="4.5" y="10.5" width="15" height="11" rx="2" fill="currentColor"/>
-    <path d="M12 14.2a1.5 1.5 0 0 1 .8 2.8v1.8h-1.6V17a1.5 1.5 0 0 1 .8-2.8z" fill="#191226"/></svg>`;
-
   function openMap() {
+    current = null;
     const status = P => (P.boss ? "★ Freed" : P.played || P.story ? "In progress" : "Ready to explore");
     const card = r => `
         <button class="q-realm" data-id="${r.id}">
           ${face(...r.teacher)}
           <strong>${r.name}</strong><em>${r.idea}</em><small>${status(progress(r))}</small>
         </button>`;
-    const shut = r => `
-        <button class="q-realm" disabled aria-label="${r.name}, ${r.idea}, locked">
-          ${face(...r.teacher)}${LOCK}
-          <strong>${r.name}</strong><em>${r.idea}</em>
-        </button>`;
     const box = open("q-map", `<button class="q-close" aria-label="Close">✕</button><h2>The Realms</h2>
-      <p>Each realm teaches one secret of chess. Start with any glowing realm.</p>
+      <p>Each realm teaches one secret of chess. Start with any one you like.</p>
       <div class="q-lands">${LANDS.map(l => {
-        const mine = REALMS.filter(r => r.land === l.id), soon = COMING.filter(r => r.land === l.id);
-        return `<section class="q-land q-land-${l.id}" style="--cards: ${Math.min(3, mine.length + soon.length)}"><h3>${l.name} <small>${l.what}</small></h3>
-        <div class="q-realms">${mine.map(card).join("")}${soon.map(shut).join("")}</div></section>`;
+        const mine = REALMS.filter(r => r.land === l.id);
+        return `<section class="q-land q-land-${l.id}" style="--cards: ${Math.min(3, mine.length)}"><h3>${l.name} <small>${l.what}</small></h3>
+        <div class="q-realms">${mine.map(card).join("")}</div></section>`;
       }).join("")}</div>`);
     box.querySelector(".q-close").addEventListener("click", closeSheet);
-    for (const b of box.querySelectorAll(".q-realm:not(:disabled)")) b.addEventListener("click", () => openRealm(REALMS.find(r => r.id === b.dataset.id)));
+    for (const b of box.querySelectorAll(".q-realm")) b.addEventListener("click", () => openRealm(REALMS.find(r => r.id === b.dataset.id)));
   }
 
   // Every step is open. The order is only a suggestion.
@@ -574,7 +571,7 @@ const Quests = (() => {
     for (const b of box.querySelectorAll(".q-steps button")) b.addEventListener("click", () => steps[+b.dataset.i][2](realm));
   }
 
-  // what's been won can be switched on and off beside the other scenery options
+  // what's been won can be switched on and off in the Menu
   function showPrizes() {
     for (const r of REALMS) {
       const { key, label } = r.prize, won = progress(r).boss;
@@ -594,7 +591,8 @@ const Quests = (() => {
   const btn = $("btn-quests");
   btn.disabled = true;                 // the armies have to arrive first
   window.addEventListener("armies-ready", () => { btn.disabled = false; showPrizes(); });
-  btn.addEventListener("click", openMap);
+  btn.addEventListener("click", () => (current ? openRealm(current) : openMap()));
+  window.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
   return { openMap, openRealm, leave, all, get save() { return save; } };
 })();

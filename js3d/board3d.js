@@ -119,6 +119,7 @@ const Board3D = (() => {
           lookTarget.y + orbit.radius * Math.cos(orbit.phi),
           lookTarget.z + orbit.radius * Math.sin(orbit.phi) * Math.cos(orbit.theta)
         );
+        turnLetters(orbit.theta);
       }
       camera.lookAt(lookTarget);
       if (shakeAmp > 0.002) {
@@ -322,18 +323,64 @@ const Board3D = (() => {
       edge.add(m);
     }
     Gfx3D.fuse(edge);
+    buildLetters();
+  }
+
+  // a to h and 1 to 8, inlaid in gold along all four rails. They turn on the spot
+  // so they read upright from whichever side the board is being looked at.
+  let turnLetters = null;
+  function buildLetters() {
+    const S = 128, canvas = document.createElement("canvas");
+    canvas.width = S * 8; canvas.height = S * 2;
+    const x = canvas.getContext("2d");
+    x.font = `bold ${S * 0.8}px Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+    x.textAlign = "center";
+    x.lineJoin = "round";
+    [..."abcdefgh12345678"].forEach((ch, i) => {
+      const cx = (i % 8 + 0.5) * S, cy = ((i >> 3) + (i < 8 ? 0.68 : 0.76)) * S;
+      x.lineWidth = S * 0.09;
+      x.strokeStyle = "#1c0f08";                     // a dark cut edge around the gold
+      x.strokeText(ch, cx, cy);
+      x.fillStyle = "#f3cf7a";
+      x.fillText(ch, cx, cy);
+    });
+    const map = new THREE.CanvasTexture(canvas);
+    map.encoding = THREE.sRGBEncoding;
+    map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const RAIL = 4.335, SIZE = 0.44, marks = [];
+    for (let i = 0; i < 8; i++) for (const side of [-RAIL, RAIL]) {
+      marks.push([i, i - 3.5, side]);                // files, along the two ends
+      marks.push([8 + i, side, 3.5 - i]);            // ranks, along the two sides
+    }
+    const pos = new Float32Array(marks.length * 12), uv = [], idx = [];
+    marks.forEach(([cell], k) => {
+      const u = (cell % 8) / 8, v = cell < 8 ? 0.5 : 0;
+      uv.push(u, v + 0.5, u + 1 / 8, v + 0.5, u, v, u + 1 / 8, v);
+      idx.push(k * 4, k * 4 + 2, k * 4 + 1, k * 4 + 2, k * 4 + 3, k * 4 + 1);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(idx);
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 6.5);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, color: 0xd8d0c4, transparent: true, depthWrite: false }));
+    m.layers.set(1);                               // flat paint: casts no soft shading
+    let quarter = null;
+    turnLetters = theta => {
+      const q = theta / (Math.PI / 2);
+      if (quarter !== null && Math.abs(q - quarter) < 0.6) return;     // a little past halfway, so they never dither
+      quarter = Math.round(q);
+      const c = Math.cos(quarter * Math.PI / 2), n = Math.sin(quarter * Math.PI / 2), h = SIZE / 2;
+      marks.forEach(([, px, pz], k) => [[-h, -h], [h, -h], [-h, h], [h, h]].forEach(([a, b], j) => {
+        pos.set([px + a * c + b * n, 0.064, pz - a * n + b * c], (k * 4 + j) * 3);
+      }));
+      geo.attributes.position.needsUpdate = true;
+    };
+    turnLetters(orbit.theta);
+    scene.add(m);
   }
 
   function buildSurroundings() {
-    // flagstone floor of the hall
-    const ground = new THREE.Mesh(
-      Gfx3D.remapUV(new THREE.PlaneGeometry(80, 80), 18, 18),
-      Gfx3D.pbr("monastery_stone_floor", { color: 0x8d86a0, roughness: 1, normal: 1.2, env: 0.6 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.47;
-    ground.receiveShadow = true;
-    scene.add(ground);
     // corner torch pillars
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x3a3140, roughness: 0.8, flatShading: true });
     for (const [x, z] of [[4.9, 4.9], [-4.9, 4.9], [4.9, -4.9], [-4.9, -4.9]]) {
@@ -351,7 +398,7 @@ const Board3D = (() => {
       flames.push(t => {
         const f = 1 + Math.sin(t * 0.011 + phase) * 0.18 + Math.sin(t * 0.023 + phase * 2) * 0.1;
         flame.scale.set(f, f * (1 + Math.sin(t * 0.017 + phase) * 0.25), f);
-        flame.material.emissiveIntensity = 2.0 + f * 0.6;
+        flame.material.emissiveIntensity = 2.6 + f * 0.6;
       });
     }
     Scenery3D.build(scene, Gfx3D);
@@ -734,9 +781,33 @@ const Board3D = (() => {
     g.scale.set(1, 1, 1);
   }
 
-  // stride (or glide, or animation-clip walk) to a world position
+  // the queens fly: a whole number of wingbeats, however far they go, turning
+  // to face the way they travel (Pieces3D.wingFlight moves the wings and body)
+  function flyToPos(g, tx, tz) {
+    const fx = g.position.x, fz = g.position.z, dist = Math.hypot(tx - fx, tz - fz);
+    const beats = Math.max(2, Math.round((0.86 + Math.min(1, dist / 7) * 0.54) / g.userData.wingbeat));
+    const yaw0 = g.rotation.y;
+    let turn = (yawFor({ x: tx - fx, z: tz - fz }) - yaw0) % (Math.PI * 2);
+    if (turn > Math.PI) turn -= Math.PI * 2;
+    if (turn < -Math.PI) turn += Math.PI * 2;
+    const smooth = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    const fly = g.userData.fly = { u: 0, beats, height: 0.26 + Math.min(1, dist / 4) * 0.16 };
+    return Tween.to({ t: 0 }, { t: 1 }, {
+      duration: 860 + Math.min(1, dist / 7) * 540, easing: "linear",
+      onUpdate: u => {
+        const go = smooth((u - 0.06) / 0.88);
+        fly.u = u;
+        g.position.x = fx + (tx - fx) * go;
+        g.position.z = fz + (tz - fz) * go;
+        g.rotation.y = yaw0 + turn * smooth(u / 0.26) * smooth((1 - u) / 0.24);
+      },
+    }).then(() => { g.userData.fly = null; g.rotation.y = yaw0; });
+  }
+
+  // stride (or fly, or glide, or animation-clip walk) to a world position
   function walkToPos(g, tx, tz, duration = 420) {
     if (g.userData.teleport && Math.hypot(tx - g.position.x, tz - g.position.z) > 0.05) return teleportToPos(g, tx, tz);
+    if (g.userData.wingbeat && Math.hypot(tx - g.position.x, tz - g.position.z) > 0.3) return flyToPos(g, tx, tz);
     const fx = g.position.x, fz = g.position.z;
     const distTiles = Math.hypot(tx - fx, tz - fz);
     const cycles = Math.max(1, Math.round(distTiles * 1.3));
@@ -868,6 +939,9 @@ const Board3D = (() => {
 
   const MARKER_Y = { last: 0.075, check: 0.078, select: 0.081, move: 0.085 };
 
+  // a king's dais is taller than the other bases, so his marks lie on top of it
+  const markY = (sq, y) => y + (pieces[sq] && pieces[sq].userData.type === "k" ? 0.036 : 0);
+
   function flatMesh(geo, color, opacity, y, x, z) {
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false,
@@ -880,7 +954,7 @@ const Board3D = (() => {
   function setSelection(sq, moves, game) {
     markerGroup.clear();
     if (sq == null) return;
-    markerGroup.add(flatMesh(new THREE.RingGeometry(0.34, 0.44, 24), 0xd8ab4a, 0.9, MARKER_Y.select, worldX(sq), worldZ(sq)));
+    markerGroup.add(flatMesh(new THREE.RingGeometry(0.34, 0.44, 24), 0xd8ab4a, 0.9, markY(sq, MARKER_Y.select), worldX(sq), worldZ(sq)));
     for (const m of moves) {
       if (m.from !== sq) continue;
       const isCap = game.board[m.to] || m.flags === "ep";
@@ -913,7 +987,7 @@ const Board3D = (() => {
     if (!move) return;
     for (const [sq, geo] of [[move.from, new THREE.RingGeometry(0.36, 0.46, 28)], [move.to, new THREE.RingGeometry(0.2, 0.32, 28)]]) {
       if (sq == null) continue;
-      const m = flatMesh(geo, 0x4fe08a, 0.95, MARKER_Y.select, worldX(sq), worldZ(sq));
+      const m = flatMesh(geo, 0x4fe08a, 0.95, markY(sq, MARKER_Y.select), worldX(sq), worldZ(sq));
       statusGroup.add(m);
       hintMeshes.push(m);
     }
@@ -922,7 +996,7 @@ const Board3D = (() => {
   function setCheck(sq) {
     if (checkMesh) { statusGroup.remove(checkMesh); checkMesh = null; }
     if (sq == null) return;
-    checkMesh = flatMesh(new THREE.CircleGeometry(0.46, 24), 0xdc2828, 0.5, MARKER_Y.check, worldX(sq), worldZ(sq));
+    checkMesh = flatMesh(new THREE.CircleGeometry(0.46, 24), 0xdc2828, 0.5, markY(sq, MARKER_Y.check), worldX(sq), worldZ(sq));
     statusGroup.add(checkMesh);
   }
 
@@ -1035,7 +1109,6 @@ const Board3D = (() => {
     cinematicTo, cinematicRestore, flipCamera, setHome, setFree, shotScale, onSkip,
     setRichGraphics, glow,
     setCovered: on => { covered = on; },
-    setScenery: on => Scenery3D.setEnabled(on),
     worldX, worldZ, factionYaw, yawFor,
     get camera() { return camera; },
     get scene() { return scene; },

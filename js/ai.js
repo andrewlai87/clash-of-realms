@@ -10,6 +10,8 @@
  * blunder jitter (fast, deliberately imperfect). The top two are time-boxed
  * iterative deepening for real tactical strength — Warlord searches for
  * under a second, Archmage for a few seconds.
+ *
+ * In the page the search runs in a worker (ai-worker.js), so nothing freezes.
  */
 const AI = (() => {
 
@@ -298,7 +300,10 @@ const AI = (() => {
   // Root moves are re-ordered by score after each completed depth so the
   // next iteration tries the likely-best move first (a cheap stand-in for
   // full PV move ordering).
-  async function iterativeDeepen(game, cfg) {
+  // `sharp` stops looking at a root move once it can't beat the best so far. It
+  // sees further in the same time; hints use it, and the levels keep the
+  // strength they were tuned to.
+  async function iterativeDeepen(game, cfg, sharp) {
     let ordering = game.legalMoves();
     if (ordering.length === 0) return null;
     if (ordering.length === 1) return ordering[0];
@@ -310,7 +315,7 @@ const AI = (() => {
         for (const m of ordering) {
           game.make(m);
           let s;
-          try { s = -search(game, depth - 1, -Infinity, Infinity, 1); }
+          try { s = -search(game, depth - 1, -Infinity, sharp ? -iterScore : Infinity, 1); }
           finally { game.undo(); }
           scored.push({ m, s });
           if (s > iterScore) { iterScore = s; iterBest = m; }
@@ -329,14 +334,59 @@ const AI = (() => {
     return best || ordering[0];
   }
 
-  async function bestMove(game, level) {
+  async function decide(game, level, hintMs) {
     const cfg = LEVELS[level] || LEVELS.knight;
     if (typeof cfg.timeMs === "number") {
-      resetSearch(performance.now() + cfg.timeMs);
-      return await iterativeDeepen(game, cfg);
+      resetSearch(performance.now() + (hintMs || cfg.timeMs));
+      return await iterativeDeepen(game, cfg, !!hintMs);
     }
     resetSearch(Infinity);
     return bestMoveFixed(game, cfg);
+  }
+
+  // ---------- thinking in the background ----------
+
+  const PATIENCE = 20000;               // a worker silent for this long has died
+  let worker = null, asked = 0, waiting = null;
+  let alone = typeof window === "undefined" || typeof Worker === "undefined";     // no worker to ask: think right here
+
+  function dismiss() {
+    if (worker) worker.terminate();
+    worker = null;
+  }
+
+  function hire() {
+    worker = new Worker("js/ai-worker.js");
+    worker.onmessage = ({ data }) => { if (waiting && data.id === waiting.id) waiting.answer(data.move); };
+    worker.onerror = () => { if (waiting) waiting.giveUp(); };
+  }
+
+  // Resolves the chosen move. `hintMs` asks for a hint: the best move that can be
+  // found in that time (with one of the timed levels).
+  // Only the latest question matters: asking again drops the one before, which
+  // then resolves null.
+  function bestMove(game, level, hintMs) {
+    if (alone) return decide(game, level, hintMs);
+    if (waiting) { dismiss(); waiting.answer(null); }
+    const { board, turn, castling, ep, halfmove, fullmove } = game;
+    const position = { board: board.slice(), turn, castling: { ...castling }, ep, halfmove, fullmove };
+    return new Promise((resolve, reject) => {
+      const id = ++asked;
+      const finish = () => { clearTimeout(timer); waiting = null; };
+      const giveUp = () => {
+        finish();
+        dismiss();
+        alone = true;
+        const copy = Object.assign(new Engine.Game(), position);
+        setTimeout(() => decide(copy, level, hintMs).then(resolve, reject), 30);      // let the screen paint first
+      };
+      const timer = setTimeout(giveUp, PATIENCE);
+      waiting = { id, answer: move => { finish(); resolve(move); }, giveUp };
+      try {
+        if (!worker) hire();
+        worker.postMessage({ id, position, level, hintMs });
+      } catch (e) { giveUp(); }
+    });
   }
 
   // Every legal move with its score for the side to move. Used by tools/puzzles.

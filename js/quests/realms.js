@@ -4,7 +4,7 @@
  * realms.js — the campaign as data: each realm's story, lesson, puzzles, boss
  * and prize. quests.js plays them. Lesson steps run in order; `play` makes a
  * move (or several), `load` sets up a new position, and `mark` lights up an
- * idea (see Ideas.markFor).
+ * idea (see Ideas.markFor). A realm is taught from its teacher's own side.
  */
 const REALMS = [
   {
@@ -97,6 +97,94 @@ const REALMS = [
     prize: { key: "leaves", label: "Forest leaves", text: "<b>Forest leaves</b> now swirl around your battlefield." },
   },
   {
+    id: "skewers", land: "attack", kind: "skewer", name: "The Void Rift", idea: "Skewers", teacher: ["q", "b"], who: "Nyx, Queen of Night (Queen)",
+    story: "Nyx (Queen) makes you an offer: lead her Legion for a day, and she'll teach you her favorite trick. Dare you enter the Void Rift? Her secret: <b>aim at the big one, and win the one behind.</b>",
+    puzzles: PUZZLES_SKEWERS,
+    lesson: {
+      title: "Nyx's Secret", what: "See how a skewer works",
+      fen: "3q4/5p1k/6pp/4K3/8/8/1Q3PPP/8 b - - 0 1",
+      steps: [
+        { say: "So, you came. Today you lead <b>my</b> army, little general. Look closely: the High King and his Seraph (Queen) are standing <b>in one line</b>.", then: "I see it!" },
+        { hint: "d8h8", say: "He's in front, and she's behind him. From h8, I can strike straight down that line.", then: "Strike!" },
+        { play: "d8h8", mark: "skewer h8b2", splash: "Skewer!", say: "<b>Check!</b> He's a king, so he <b>has</b> to move out of the way. And who is standing behind him?", then: "What happens next?" },
+        { play: "e5e4", mark: "skewer h8b2", say: "He ran. And now there's nothing between me and the Seraph (Queen).", then: "Take her!" },
+        { play: "h8b2", fight: true, say: "A <b>skewer</b> is a pin turned around. In a pin, the small piece is in front and it's stuck. In a skewer, <b>the big piece is in front, and it has to run</b>. Queens, rooks and bishops can all do it.", then: "My turn!" },
+      ],
+    },
+    guided: {
+      title: "Three Dark Lances", what: "Skewers with a queen, a rook and a bishop",
+      asks: ["You lead the Legion now. The High King is standing in line with his Seraph (Queen). <b>Strike through him!</b>", "Now the Golem (Rook). Where can he check the king, with something behind to win?", "And now the Pyromancer (Bishop). Look along the <b>slanted lines</b>."],
+      done: "Nyx (Queen) almost smiles. Next come her trials: ten puzzles that adjust to you. Look for two enemies in one line!",
+    },
+    trials: "Trials of the Void",
+    boss: {
+      piece: ["b", "b"], name: "The Pyromancer", full: "the Pyromancer (Bishop)",
+      taunt: "Nyx taught you HER tricks? Ha! I want that Rift for myself. Eight shields of fire, little general. Do you even know which way to aim?",
+      mix: [["skewer", 4], ["pin", 2], ["fork", 2]], advice: "Look for two enemy pieces in one line, or one move that hits two targets.",
+      won: "The Void Rift is safe!", lost: "The fire still burns… for now",
+    },
+    prize: { key: "void", label: "Void wisps", text: "<b>Void wisps</b> now drift around your battlefield." },
+  },
+  {
+    id: "reveals", land: "attack", kind: "reveal", name: "The Hidden Blade", idea: "Discovered attacks", teacher: ["q", "w"], who: "Seraph of Light (Queen)",
+    story: "Nobody has ever seen the Seraph (Queen) draw her flaming sword. By the time they notice, it's too late. Her secret: <b>hide behind a friend, and let your friend step aside.</b>",
+    puzzles: PUZZLES_REVEALS,
+    lesson: {
+      title: "The Seraph's Surprise", what: "See how a discovered attack works",
+      fen: "3qk3/p4ppp/8/4N3/8/8/P3QPPP/6K1 w - - 0 1",
+      steps: [
+        { say: "I'm on e2, looking straight up at the Vampire Lord (King). But the Phoenix (Knight) is standing in my way. Or is she <b>hiding my sword?</b>", then: "Show me" },
+        { hint: "e5c6", say: "If she jumps away, I give check without moving at all. So she can land <b>anywhere she likes</b>. Where would she do the most damage?", then: "Jump!" },
+        { play: "e5c6", mark: "reveal e5c6", splash: "Surprise!", say: "<b>Check</b>, from me! And look where the Phoenix (Knight) landed: she's attacking Nyx (Queen). <b>That's two attacks in one move.</b>", then: "What happens next?" },
+        { play: "e8f8", mark: "fork", say: "The Vampire Lord (King) had to get out of check, so he had no time to save Nyx (Queen).", then: "Take Nyx (Queen)" },
+        { play: "c6d8", fight: true, say: "That's a <b>discovered attack</b>. When one piece is standing in front of another, ask: <b>what happens if it steps aside?</b> And watch out, because the enemy can hide a blade too.", then: "My turn!" },
+      ],
+    },
+    guided: {
+      title: "Drawing the Blade", what: "Three surprises to spring",
+      asks: ["The Phoenix (Knight) is standing in front of your Archmage (Bishop). If she jumps away, it's check! <b>So where should she land?</b>", "This time your Treant (Rook) is in front of the Archmage (Bishop). Move him <b>with check</b>, and see who can't get away.", "Your Archmage (Bishop) is in front of a Treant (Rook). When he moves, it's check, so <b>he can take what he likes!</b>"],
+      done: "The Seraph (Queen) sheathes her sword. Next come her trials: ten puzzles that adjust to you. Look for your own pieces standing in each other's way!",
+    },
+    trials: "Trials of the Blade",
+    boss: {
+      piece: ["q", "b"], name: "Nyx in the Shadows", full: "Nyx (Queen)",
+      taunt: "You think you're the only one who can hide, little general? I AM the shadow. Eight shields, and you won't see a single one coming.",
+      mix: [["reveal", 4], ["fork", 2], ["hang", 2]], advice: "Ask what happens if one of your pieces steps aside. Then look at checks, captures and threats.",
+      won: "The Hidden Blade is yours!", lost: "She melted back into the dark… for now",
+    },
+    prize: { key: "feathers", label: "Seraph feathers", text: "<b>Seraph feathers</b> now float around your battlefield." },
+  },
+  {
+    id: "gifts", land: "attack", kind: "gift", name: "The King's Gambit", idea: "Sacrifices", teacher: ["k", "w"], who: "High King",
+    story: "A greedy Wyvern (Knight) guards the king's stolen gold, and it swallows anything you put in front of it. The High King has a plan. His secret: <b>give up something good to win something better.</b>",
+    puzzles: PUZZLES_GIFTS,
+    lesson: {
+      title: "The King's Secret", what: "See how a sacrifice works",
+      fen: "1r3r1k/4Nppp/8/p6Q/1p6/3R4/PP3PPP/6K1 w - - 0 1",
+      steps: [
+        { say: "The hardest thing a king ever does is let go of something he loves. Look at the Vampire Lord (King), tucked away in his corner. How do we get in?", then: "Break the door?" },
+        { hint: "h5h7", say: "The Seraph (Queen) can take on h7. But then he takes <b>her</b>! That sounds terrible. So before we decide, let's look <b>one move further</b>.", then: "Be brave!" },
+        { play: "h5h7", mark: "gift h7", splash: "Sacrifice!", say: "<b>Check!</b> She's giving herself up. He has no other move, so he <b>must</b> take her.", then: "What happens next?" },
+        { play: "h8h7", say: "Now he's out in the open. The Phoenix (Knight) guards his way out, and his own Legionnaire (Pawn) blocks the rest. Who can reach him?", then: "The Treant (Rook)!" },
+        { play: "d3h3", splash: "Checkmate!", crash: true, say: "<b>Checkmate!</b> We gave up our strongest piece and won the whole battle.", then: "Can I always do that?" },
+        { say: "No! Giving away a piece for nothing is just losing a piece. First, ask: <b>if they take it, what do I get?</b> If you can see the answer, be brave. If you can't, wait.", then: "My turn!" },
+      ],
+    },
+    guided: {
+      title: "Three Brave Gifts", what: "Give something up, and win",
+      asks: ["Would you give up your <b>Seraph (Queen)</b> to win the whole battle? Look at the enemy's back row.", "Now it's a Treant's (Rook's) turn to be brave. <b>Which wall can he smash?</b>", "Not every gift ends in checkmate. Give up your Treant (Rook), then look for a <b>fork</b>!"],
+      done: "The High King bows to you. Next come his trials: ten puzzles that adjust to you. Always look one move further!",
+    },
+    trials: "Trials of Courage",
+    boss: {
+      piece: ["n", "b"], name: "The Greedy Wyvern", full: "the Greedy Wyvern (Knight)",
+      taunt: "Gold! Rooks! Queens! I eat them ALL. Go on, little general, feed me something. I have eight shields and a very big belly.",
+      mix: [["gift", 4], ["back", 2], ["mate1", 2]], advice: "Look at every check, even the ones that seem too expensive. Then ask: if they take it, what do I get?",
+      won: "The king's gold is won back!", lost: "It's still hungry… for now",
+    },
+    prize: { key: "gold", label: "Royal gold dust", text: "<b>Royal gold dust</b> now sparkles around your battlefield." },
+  },
+  {
     id: "threats", land: "defense", kind: "threat", name: "The Watchtower", idea: "Spot the threat", teacher: ["r", "w"], who: "Ancient Treant (Rook)",
     story: "Wyverns (Knights) are circling the Watchtower. The Ancient Treant (Rook) has guarded it for a thousand years, and he has never been surprised. His secret: <b>every time the enemy moves, ask what they want.</b>",
     puzzles: PUZZLES_THREATS,
@@ -186,13 +274,6 @@ const REALMS = [
     },
     prize: { key: "starlight", label: "Starlight", text: "<b>Starlight</b> now shines around your battlefield." },
   },
-];
-
-// Realms still to be built. The map shows them greyed out.
-const COMING = [
-  { land: "attack", name: "The Void Rift", idea: "Skewers", teacher: ["q", "b"] },
-  { land: "attack", name: "The Hidden Blade", idea: "Discovered attacks", teacher: ["q", "w"] },
-  { land: "attack", name: "The King's Gambit", idea: "Sacrifices", teacher: ["k", "w"] },
 ];
 
 // The map, top to bottom.

@@ -10,8 +10,10 @@
  * Every line is replayed through our own rules engine, and each puzzle has to
  * show its idea cleanly: a "fork" must really hit two worthwhile targets and
  * then win one of them with the forking piece; a "pin" must really hold a piece
- * in place and win something because of it; a back-rank mate must be one; a pawn
- * ending must finish with a queen, a pawn nobody can catch, or a pawn caught.
+ * in place and win something because of it; a skewer must drive a big piece away and
+ * win the one behind; a discovered attack must win something with the hidden piece
+ * or behind its check; a sacrifice must be taken, and must be worth it; a back-rank
+ * mate must be one; a pawn ending must finish with a queen, a pawn nobody can catch, or a pawn caught.
  */
 const fs = require("fs"), path = require("path");
 const E = require("../../js/engine.js");
@@ -76,6 +78,42 @@ function pinUse(steps) {
   return null;
 }
 
+// Which move is the skewer, and what is it really after? { f: ply, sq }
+function skewerUse(steps) {
+  for (let i = 1; i + 2 < steps.length; i += 2) {
+    const by = steps[i].m.to, next = steps[i + 2].m;
+    const s = Tactics.skewers(steps[i].after, by).find(s => steps[i + 1].m.from === s.front && next.from === by && next.to === s.behind);
+    if (s) return { f: i, sq: s.behind, king: steps[i].after[s.front][1] === "k" };
+  }
+  return null;
+}
+
+// What does a discovered attack win? { f: ply, sq: what the hidden piece hits, use }
+//   attack: the hidden piece takes its target.
+//   check: it hits the king, so the piece that moved is free to take what it likes.
+function revealUse(steps) {
+  const big = v => v && "nbrq".includes(v[1]);
+  for (let i = 1; i < steps.length; i += 2) {
+    const { m, before, after } = steps[i], next = steps[i + 2];
+    for (const r of Tactics.reveals(after, m.from, m.to)) {
+      if (after[r.target][1] === "k") {
+        if (next && next.m.from === m.to && big(next.before[next.m.to])) return { f: i, sq: r.target, use: "check" };
+      } else if (next && next.m.from === r.by && next.m.to === r.target && big(next.before[r.target])) return { f: i, sq: r.target, use: "attack" };
+    }
+  }
+  return null;
+}
+
+// Is the first move a real sacrifice that pays off? { use: "mate" | "win" }
+function giftUse(steps) {
+  const { m, before } = steps[1], me = before[m.from], v = before[m.to];
+  if ("pk".includes(me[1]) || Tactics.VALUE[me[1]] - (v ? Tactics.VALUE[v[1]] : 0) < 2 || steps[2].m.to !== m.to) return null;
+  const end = steps[steps.length - 1];
+  if (end.mate) return { use: "mate" };
+  const worth = B => B.reduce((t, p) => t + (p && p[1] !== "k" ? (p[0] === me[0] ? 1 : -1) * Tactics.VALUE[p[1]] : 0), 0);
+  return worth(end.after) - worth(before) >= 2 ? { use: "win" } : null;
+}
+
 // How is a pawn ending won? { use, sq: where the pawn that matters ends up }
 //   run: a pawn races home.   lead: the king goes first, then a pawn gets home.
 //   catch: the king hunts down a pawn that was running (or has just queened).
@@ -96,7 +134,7 @@ function pawnUse(steps) {
   return null;
 }
 
-const pools = { fork: [], mate1: [], hang: [], pin: [], back: [], pawn: [] };
+const pools = { fork: [], mate1: [], hang: [], pin: [], back: [], pawn: [], skewer: [], reveal: [], gift: [] };
 // Most-played first, and no more of each kind and level than we could need.
 const quota = {};
 cands.sort((a, b) => b.pl * b.pop - a.pl * a.pop);
@@ -133,6 +171,14 @@ for (const c of cands) {
     const u = pawnUse(st);
     if (!u) continue;
     Object.assign(rec, u, { turn: c.fen.split(" ")[1], n: st.length / 2, men: st[0].after.filter(Boolean).length });
+  } else if (c.k === "skewer" || c.k === "reveal") {
+    const u = (c.k === "skewer" ? skewerUse : revealUse)(st);
+    if (!u || u.f > 1 && c.r < 1100) continue;
+    Object.assign(rec, u, { piece: st[u.f].after[st[u.f].m.to][1], quiet: !st[1].before[st[1].m.to], turn: c.fen.split(" ")[1], men: st[0].after.filter(Boolean).length });
+  } else if (c.k === "gift") {
+    const u = giftUse(st);
+    if (!u) continue;
+    Object.assign(rec, u, { piece: st[1].before[st[1].m.from][1], n: st.length / 2, men: st[0].after.filter(Boolean).length });
   } else if (c.k === "mate1") {
     if (st.length !== 2 || !st[1].mate) continue;
   } else {
@@ -224,8 +270,19 @@ for (let lo = 300; lo < 2000; lo += 100) {
   threatTrials = threatTrials.concat(take(b.filter(p => p.use === "mate"), 9), take(b.filter(p => p.use === "piece"), 6));
 }
 
+// ---------- skewers, discovered attacks, sacrifices ----------
+const pickBands = (pool, wants) => { let out = []; for (let lo = 500; lo < 1900; lo += 100) for (const [f, n] of wants) out = out.concat(take(band(pool, lo, lo + 100).filter(f), n)); return out; };
+const easiest = (pool, f, n = 12) => take(pool.filter(p => !used.has(p.id) && f(p)).sort((a, b) => a.r - b.r).slice(0, n).sort((a, b) => a.men - b.men), 1)[0];
+const skewerGuided = [p => p.piece === "q" && p.king, p => p.piece === "r" && p.king, p => p.piece === "b"].map(f => easiest(pools.skewer, p => p.f === 1 && p.quiet && p.men >= 8 && f(p)));
+const skewerTrials = pickBands(pools.skewer, [[p => p.piece === "r", 5], [p => p.piece === "b", 4], [p => p.piece === "q", 4]]);
+const revealGuided = [["check", "n", true], ["attack", "", true], ["check", "b", false]].map(([use, piece, quiet]) => easiest(pools.reveal, p => p.f === 1 && p.use === use && p.quiet === quiet && p.piece !== "k" && (!piece || p.piece === piece) && p.men >= 12 && p.men <= 26));
+const revealTrials = pickBands(pools.reveal, [[p => p.use === "check", 7], [p => p.use === "attack", 6]]);
+const giftGuided = [["q", "mate", 2], ["r", "mate", 2], ["", "win", 3]].map(([piece, use, n]) => easiest(pools.gift, p => p.n === n && p.use === use && (!piece || p.piece === piece)));
+const giftTrials = pickBands(pools.gift, [[p => p.use === "mate" && p.n === 2, 6], [p => p.use === "win", 5], [p => p.use === "mate" && p.n === 3, 2]]);
+
 const byR = (a, b) => a.r - b.r;
 const line = p => "    " + JSON.stringify([p.id, p.fen, p.mv, p.r, p.k].concat(p.k === "fork" ? [p.f] : p.k === "pin" ? [p.f, E.sqName(p.sq), p.use]
+  : p.k === "skewer" ? [p.f, E.sqName(p.sq)] : p.k === "reveal" ? [p.f, E.sqName(p.sq), p.use] : p.k === "gift" ? [1, null, p.use]
   : p.k === "pawn" ? [null, null, p.use] : p.k === "threat" ? [null, null, p.use, p.t, p.good.join(" ")] : []));
 function write(file, name, what, sets) {
   fs.writeFileSync(path.join(__dirname, "../../js/quests", file),
@@ -248,11 +305,14 @@ write("puzzles-forks.js", "PUZZLES_FORKS", ROW + ", which ply is the fork]", { g
 write("puzzles-pins.js", "PUZZLES_PINS", ROW + ", key ply, pinned square, how the pin is used]", { guided: pinGuided, trials: pinTrials.sort(byR) });
 write("puzzles-backrank.js", "PUZZLES_BACKRANK", ROW + "]", { guided: backGuided, trials: backTrials.sort(byR) });
 write("puzzles-pawns.js", "PUZZLES_PAWNS", ROW + ", -, -, how the ending is won]", { guided: pawnGuided, trials: pawnTrials.sort(byR) });
+write("puzzles-skewers.js", "PUZZLES_SKEWERS", ROW + ", key ply, the piece behind]", { guided: skewerGuided, trials: skewerTrials.sort(byR) });
+write("puzzles-reveals.js", "PUZZLES_REVEALS", ROW + ", key ply, what the hidden piece hits, what that wins]", { guided: revealGuided, trials: revealTrials.sort(byR) });
+write("puzzles-gifts.js", "PUZZLES_GIFTS", ROW + ", key ply, -, what the sacrifice wins]", { guided: giftGuided, trials: giftTrials.sort(byR) });
 write("puzzles-threats.js", "PUZZLES_THREATS", ROW + ", -, -, what's at stake, the enemy's threat, every reply that stops it]", { guided: threatGuided, trials: threatTrials.sort(byR) });
 
 const tally = (list, f) => JSON.stringify(list.reduce((o, p) => (o[f(p)] = (o[f(p)] || 0) + 1, o), {}));
 console.log("forks", forks.length, tally(forks, p => p.piece), "hang", hang.length, "mate", mate.length);
 console.log("pins", pinTrials.length, tally(pinTrials, p => p.use), tally(pinTrials, p => p.pinner), pinTrials[0].r + "-" + pinTrials[pinTrials.length - 1].r);
 console.log("back", backTrials.length, tally(backTrials, p => p.n), tally(backTrials, p => p.by), backTrials[0].r + "-" + backTrials[backTrials.length - 1].r);
-for (const [name, list] of [["pawns", pawnTrials], ["threats", threatTrials]]) console.log(name, list.length, tally(list, p => p.use), tally(list, p => Math.floor(p.r / 200) * 200));
-for (const p of guided.concat(pinGuided, backGuided, pawnGuided, threatGuided)) console.log(p.k, p.id, p.r, p.use || p.n || "", p.fen, p.mv);
+for (const [name, list] of [["pawns", pawnTrials], ["threats", threatTrials], ["skewers", skewerTrials], ["reveals", revealTrials], ["gifts", giftTrials]]) console.log(name, list.length, tally(list, p => p.use || p.piece), tally(list, p => Math.floor(p.r / 200) * 200));
+for (const p of guided.concat(pinGuided, backGuided, pawnGuided, threatGuided, skewerGuided, revealGuided, giftGuided)) console.log(p.k, p.id, p.r, p.use || p.n || "", p.fen, p.mv);

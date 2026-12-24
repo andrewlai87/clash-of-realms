@@ -9,6 +9,9 @@
  *   threat: red flame creeps from the attacker toward what it wants
  *   shield: a dome of pale light over whoever has just been saved
  *   march: golden sparks run up the road to a pillar of light at its end
+ *   skewer: a lance of void energy drives through the big piece to the one behind
+ *   reveal: the one in front leaves a shimmer behind, and a blade of light leaps out
+ *   gift: gold and flame spiral up round a piece that has been offered
  *   box: walls of moonlight round every square a lone king can reach
  * Also the drifting embers, snow, leaves and so on won by freeing each realm.
  */
@@ -69,7 +72,7 @@ const QuestFX = (() => {
     const mine = run;
     stage = new THREE.Group();
     Board3D.scene.add(stage);
-    const frame = ({ fork, pin, trap, threat, shield, march, box })[mark.type](mark, stage);
+    const frame = ({ fork, pin, skewer, reveal, gift, trap, threat, shield, march, box })[mark.type](mark, stage);
     let t = 0;
     Board3D.addEffect(dt => {
       if (mine !== run) return false;
@@ -274,6 +277,84 @@ const QuestFX = (() => {
     };
   }
 
+  const VOID = [0xe2b8ff, 0xa855ff, 0x6a1fe0];
+  const DAWN = [0xfffbe6, 0xffe9a0, 0xffc24a];
+
+  // a straight shaft of light from A that grows toward B
+  function lance(A, B, core, halo, group) {
+    const up = new THREE.Vector3(0, 1, 0), d = B.clone().sub(A), len = d.length(), q = new THREE.Quaternion().setFromUnitVectors(up, d.clone().normalize());
+    const parts = [[0.022, core, 1.7, 0.95], [0.085, halo, 1.1, 0.32]].map(([r, hex, k, o]) => {
+      const m = own(new THREE.CylinderGeometry(r * 0.35, r, 1, 8), glow(hex, k, o), group);
+      m.quaternion.copy(q);
+      m.userData.o = o;
+      return m;
+    });
+    return (reach, t) => {
+      for (const m of parts) {
+        m.visible = reach > 0.01;
+        m.scale.y = Math.max(0.01, len * reach);
+        m.position.copy(A).addScaledVector(d, reach / 2);
+        m.material.opacity = m.userData.o * (0.85 + 0.15 * Math.sin(t * 23));
+      }
+    };
+  }
+  // sparks carried along a line
+  function stream(A, B, reach, colors, size = 0.3) {
+    const p = A.clone().lerp(B, Math.random() * reach), v = B.clone().sub(A).normalize().multiplyScalar(1.6);
+    p.x += (Math.random() - 0.5) * 0.1; p.y += (Math.random() - 0.5) * 0.12; p.z += (Math.random() - 0.5) * 0.1;
+    v.y += 0.12;
+    puff(p, v, size, 0.42, colors);
+  }
+
+  function skewer({ by, front, behind }, group) {
+    const A = spot(by, Math.min(0.9, tall(by) * 0.6)), B = spot(behind, 0.5), beam = lance(A, B, 0xf3e0ff, 0x9a3cff, group);
+    let acc = 0;
+    return (dt, t) => {
+      acc += dt;
+      const reach = Math.min(1, t / 0.4);
+      beam(reach, t);
+      while (acc > 0.012) {
+        acc -= 0.012;
+        stream(A, B, reach, VOID);
+        if (reach === 1) { ring(behind, VOID); if (front != null && Math.random() < 0.6) ring(front, VOID, 0.4); }
+      }
+    };
+  }
+
+  function reveal({ from, to, by, target }, group) {
+    const A = spot(by, Math.min(0.9, tall(by) * 0.6)), B = spot(target, 0.5), F = spot(from, 0.1), T = spot(to, 0.3), beam = lance(A, B, 0xfffdf0, 0xffb52e, group);
+    let acc = 0;
+    return (dt, t) => {
+      acc += dt;
+      const reach = Math.min(1, Math.max(0, t - 0.3) / 0.25);       // first the friend steps aside, then the blade
+      beam(reach, t);
+      while (acc > 0.013) {
+        acc -= 0.013;
+        if (t < 0.9) stream(F, T, Math.min(1, t / 0.3), DAWN, 0.24);
+        if (Math.random() < 0.35) puff(new THREE.Vector3(F.x + (Math.random() - 0.5) * 0.5, 0.1, F.z + (Math.random() - 0.5) * 0.5), new THREE.Vector3(0, 1, 0), 0.2, 0.7, DAWN);
+        if (reach > 0) stream(A, B, reach, DAWN);
+        if (reach === 1) ring(target, DAWN);
+      }
+    };
+  }
+
+  function gift({ on }) {
+    const c = spot(on), h = tall(on) + 0.5;
+    let acc = 0, turn = 0;
+    return (dt, t) => {
+      acc += dt; turn += dt * 5;
+      while (acc > 0.016) {
+        acc -= 0.016;
+        const u = Math.random() * Math.min(1, t / 0.6);
+        for (const side of [0, Math.PI]) {
+          const a = turn + u * 7 + side;
+          puff(new THREE.Vector3(c.x + Math.cos(a) * 0.44, 0.1 + u * h, c.z + Math.sin(a) * 0.44), new THREE.Vector3(0, 0.35, 0), 0.4, 0.6, side ? GOLD : SUNFIRE);
+        }
+        ring(on, GOLD, 0.5);
+      }
+    };
+  }
+
   // bright at the foot, fading to nothing
   const FADE = (() => {
     const c = document.createElement("canvas");
@@ -325,6 +406,9 @@ const QuestFX = (() => {
     leaves: { n: 45, rise: -0.8, map: LEAF, color: 0x9ccf4e, k: 0.9, size: 0.17, sway: 0.5 },
     fireflies: { n: 60, rise: 0.35, map: TEX, color: 0xc8ff5a, k: 1.7, size: 0.11, sway: 0.45, add: true },
     blossom: { n: 60, rise: -0.6, map: LEAF, color: 0xffb3cf, k: 1, size: 0.13, sway: 0.55 },
+    void: { n: 100, rise: 0.45, map: TEX, color: 0xa95cff, k: 2.4, size: 0.24, sway: 0.4, add: true },
+    feathers: { n: 60, rise: -0.45, map: LEAF, color: 0xffffff, k: 1.05, size: 0.24, sway: 0.6 },
+    gold: { n: 190, rise: -0.3, map: TEX, color: 0xffc63a, k: 2.4, size: 0.12, sway: 0.2, add: true },
     starlight: { n: 130, rise: -0.25, map: TEX, color: 0xbfd4ff, k: 1.8, size: 0.075, sway: 0.08, add: true },
   };
   const live = {}, TOP = 3;

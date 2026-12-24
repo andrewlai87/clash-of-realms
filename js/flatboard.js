@@ -99,6 +99,9 @@ const FlatBoard = (() => {
     if (!m) return d;
     if (m.type === "fork") return { ...d, arrows: m.to.map(t => [m.from, t]), rings: m.to };
     if (m.type === "pin") return { ...d, arrows: [[m.by, m.behind]], rings: [m.pinned] };
+    if (m.type === "skewer") return { ...d, arrows: [[m.by, m.behind]], rings: m.front == null ? [m.behind] : [m.front, m.behind] };
+    if (m.type === "reveal") return { ...d, arrows: [[m.by, m.target]], rings: [m.target] };
+    if (m.type === "gift") return { ...d, rings: [m.on] };
     if (m.type === "threat") return { ...d, arrows: [[m.from, m.to]], rings: [m.king == null ? m.to : m.king] };
     if (m.type === "shield") return { ...d, rings: m.on };
     if (m.type === "march") return { ...d, arrows: m.from == null ? [] : [[m.from, m.to]], rings: [m.to] };

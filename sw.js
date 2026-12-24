@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION with each release of the code.
  */
-const VERSION = "cor-v19";
+const VERSION = "cor-v20";
 
 const CODE = [
   ".",
@@ -17,11 +17,15 @@ const CODE = [
   "js/pieces.js",
   "js/sound.js",
   "js/ai.js",
+  "js/ai-worker.js",
   "js/flatboard.js",
   "js/quests/tactics.js",
   "js/quests/puzzles-forks.js",
   "js/quests/puzzles-pins.js",
   "js/quests/puzzles-backrank.js",
+  "js/quests/puzzles-skewers.js",
+  "js/quests/puzzles-reveals.js",
+  "js/quests/puzzles-gifts.js",
   "js/quests/puzzles-threats.js",
   "js/quests/puzzles-pawns.js",
   "js/quests/mating.js",
@@ -52,9 +56,11 @@ const ASSETS = [
   "assets/textures/dark_wood_diff.jpg",
   "assets/textures/dark_wood_nor_gl.jpg",
   "assets/textures/dark_wood_arm.jpg",
+  "assets/textures/meadow_diff.jpg",
   "assets/textures/monastery_stone_floor_diff.jpg",
   "assets/textures/monastery_stone_floor_nor_gl.jpg",
   "assets/textures/monastery_stone_floor_arm.jpg",
+  "assets/scenery/two-realms.jpg",
   "assets/icons/icon-180.png",
   "assets/icons/icon-192.png",
   "assets/icons/icon-512.png",
@@ -66,7 +72,6 @@ const ASSETS = [
   "assets/models/mx/maria.glb",
   "assets/models/mx/wings.glb",
   "assets/models/mx/paladin.glb",
-  "assets/models/mx/skeletonzombie.glb",
   "assets/models/mx/wyvern.glb",
   "assets/models/mx/shadowmage.glb",
   "assets/models/mx/golem.glb",

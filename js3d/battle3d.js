@@ -1341,7 +1341,7 @@ const Battle3D = (() => {
       ]);
       atk.rotation.x = 0;
       if (!skipped) atk.userData.play("Idle", 0.3);
-    } else if (!skipped && claimDist > 1.3) {
+    } else if (!skipped && claimDist > (atk.userData.wingbeat ? 0.4 : 1.3)) {
       await Board3D.walkToPos(atk, D.x, D.z, 320 + claimDist * 170);
       await faceYaw(atk, Board3D.factionYaw(atk.userData.color), 220);
     } else {

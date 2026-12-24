@@ -44,11 +44,11 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
 - **AI opponent** — six difficulty levels, from Squire to Archmage,
   minimax search with alpha-beta pruning. Or play a friend in local 2-player.
 - **Quests** — a campaign that teaches chess ideas, one realm each, in three
-  lands. *Attack*: forks, pins and back-rank mates. *Defense*: spotting the
-  enemy's threat. *Endgame*: pawn endings, and checkmating a lone king against
+  lands. *Attack*: forks, pins, back-rank mates, skewers, discovered attacks
+  and sacrifices. *Defense*: spotting the enemy's threat. *Endgame*: pawn endings, and checkmating a lone king against
   a computer that defends perfectly. Each realm has a lesson, guided practice,
   trials that adapt to the player (and bring missed puzzles back days later),
-  and a mixed boss with no clues. Everything built is open from the start. No
+  and a mixed boss with no clues. Everything is open from the start. No
   timers, accounts, or ads; progress stays on the device.
 - **Flat view** — one tap swaps to a top-down board with standard symbols and no
   battle scenes.
@@ -75,6 +75,7 @@ index.html      page shell
 css/style.css   all styling (buttons, quest strip, menus)
 js/engine.js    chess rules engine (board state, move gen, make/undo, perft)
 js/ai.js        computer opponent (negamax + alpha-beta, piece-square tables)
+js/ai-worker.js runs that search in the background, so the board never freezes
 js/pieces.js    SVG fantasy piece art + faction palettes
 js/battle.js    cinematic capture-battle animations
 js/sound.js     WebAudio sound effects
@@ -85,6 +86,7 @@ js/quests/      the campaign: realms.js (story and lessons), ideas.js (what each
                 mating.js (exact solver for lone-king endgames)
 js3d/           the 3D game (app3d.js runs it; questfx3d.js draws the quest magic)
 tools/puzzles/  rebuilds the puzzle sets from the Lichess database
+tools/scenery/  blends the photographs behind the board into one landscape
 ```
 
 ## Testing the engine
@@ -107,7 +109,8 @@ Puzzles — the [Lichess puzzle database](https://database.lichess.org/#puzzles)
 
 Character models and animations:
 
-- Paladin, Maria, Ganfaul, Castle Guard, Vampire, Skeleton Zombie and others, plus all humanoid animations — [Mixamo](https://www.mixamo.com) (Adobe)
+- Paladin, Maria, Ganfaul, Castle Guard, Vampire and others, plus all humanoid animations — [Mixamo](https://www.mixamo.com) (Adobe)
+- The landscape around the board (lago_disola, alps_field, kiara_1_dawn and fouriesburg_mountain_cloudy) — [Poly Haven](https://polyhaven.com) (CC0)
 - Magma Golem — Oscar Creativo, via Sketchfab (CC BY)
 - Ancient Treant — DJMaesen, via Sketchfab (CC BY)
 - Obsidian Pyromancer ("Shadowkin Mage") — Ferocious Industries, via Sketchfab (CC BY)
