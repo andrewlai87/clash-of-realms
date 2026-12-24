@@ -96,3 +96,10 @@ const REALMS = [
     prize: { key: "leaves", label: "Forest leaves", text: "<b>Forest leaves</b> now swirl around your battlefield." },
   },
 ];
+
+// Realms still to be built. The map shows them greyed out.
+const COMING = [
+  { name: "The Void Rift", idea: "Skewers", teacher: ["q", "b"] },
+  { name: "The Hidden Blade", idea: "Discovered attacks", teacher: ["q", "w"] },
+  { name: "The King's Gambit", idea: "Sacrifices", teacher: ["k", "w"] },
+];

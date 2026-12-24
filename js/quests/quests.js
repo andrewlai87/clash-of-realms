@@ -432,15 +432,18 @@ const Quests = (() => {
   function openMap() {
     const status = P => (P.boss ? "★ Freed" : P.played || P.story ? "In progress" : "Ready to explore");
     const box = open("q-map", `<button class="q-close" aria-label="Close">✕</button><h2>The Realms</h2>
-      <p>Each realm teaches one secret of chess. Start anywhere you like.</p>
+      <p>Each realm teaches one secret of chess. Start with any glowing realm.</p>
       <div class="q-realms">${REALMS.map((r, i) => `
         <button class="q-realm" data-i="${i}">
           ${face(...r.teacher)}
           <strong>${r.name}</strong><em>${r.idea}</em><small>${status(progress(r))}</small>
-        </button>`).join("")}</div>
-      <p class="q-more">More realms are coming.</p>`);
+        </button>`).join("")}${COMING.map(r => `
+        <button class="q-realm" disabled>
+          ${face(...r.teacher)}
+          <strong>${r.name}</strong><em>${r.idea}</em><small>Coming soon</small>
+        </button>`).join("")}</div>`);
     box.querySelector(".q-close").addEventListener("click", closeSheet);
-    for (const b of box.querySelectorAll(".q-realm")) b.addEventListener("click", () => openRealm(REALMS[+b.dataset.i]));
+    for (const b of box.querySelectorAll(".q-realm:not(:disabled)")) b.addEventListener("click", () => openRealm(REALMS[+b.dataset.i]));
   }
 
   // Every step is open. The order is only a suggestion.

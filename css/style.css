@@ -565,8 +565,11 @@ select {
 .q-realm .q-face { width: 104px; height: 104px; margin-bottom: 6px; }
 .q-realm em { color: #d6c9ef; font-size: 14px; }
 .q-realm small { color: var(--gold); font-size: 13px; }
-.q-realm { border: 2px solid var(--gold); background: rgba(216, 171, 74, 0.12); }
-.q-realm:hover { background: rgba(216, 171, 74, 0.22); }
+.q-realm:not(:disabled) { border: 2px solid var(--gold); background: rgba(216, 171, 74, 0.12); }
+.q-realm:not(:disabled):hover { background: rgba(216, 171, 74, 0.22); }
+.q-realm:disabled { cursor: default; }
+.q-realm:disabled .q-face { filter: grayscale(1) brightness(0.45); border-color: #5a4a7a; }
+.q-realm:disabled strong, .q-realm:disabled em, .q-realm:disabled small { color: #a99cc2; }
 .modal .q-more { margin: 14px 0 0; font-size: 15px; font-style: italic; color: #cfc3e4; }
 .modal.q-realm-sheet .q-more { margin: 0 0 12px; }
 
