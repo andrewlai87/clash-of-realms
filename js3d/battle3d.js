@@ -1262,7 +1262,7 @@ const Battle3D = (() => {
     const mid = stop.clone().lerp(D, 0.5).setY(0);
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     if (perp.dot(Board3D.camera.position.clone().sub(mid)) < 0) perp.negate();
-    const camPos = mid.clone().add(perp.multiplyScalar(3.2 + fightGap * 0.65 + (atk.userData.fireDive ? 0.9 : 0))).add(new THREE.Vector3(0, 1.9, 0));
+    const camPos = perp.multiplyScalar(3.2 + fightGap * 0.65 + (atk.userData.fireDive ? 0.9 : 0)).setY(1.9).multiplyScalar(Board3D.shotScale()).add(mid);
     const camRestore = Board3D.cinematicRestore;
     // clear the shot: hide bystanders standing between the camera and the fight
     const hidden = [];

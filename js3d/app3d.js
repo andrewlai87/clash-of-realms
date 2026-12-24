@@ -22,6 +22,12 @@
     hint: null,         // { from, to } drawn as green rings
     mark: null,         // a chess idea lit up on the board (see js/quests/ideas.js)
   };
+  // the computer's strengths, weakest first: [id, face, name, how hard]
+  const LEVELS = [
+    ["squire", "wp", "Squire", "Beginner"], ["manatarms", "bp", "Man-at-Arms", "Easy"], ["knight", "wk", "Knight", "Medium"],
+    ["champion", "br", "Champion", "Hard"], ["warlord", "bk", "Warlord", "Expert"], ["archmage", "wb", "Archmage", "Master"],
+  ];
+  let assembled = false;           // have all the pieces arrived?
   let epoch = 0;        // bumped whenever the position is replaced, so stale AI replies are dropped
 
   // While a quest runs it owns the board: moves go to quest.onMove, not the game.
@@ -32,13 +38,39 @@
   const capturedW = document.getElementById("captured-w");
   const capturedB = document.getElementById("captured-b");
 
-  Board3D.init(document.getElementById("board3d"), onSquareClick);
+  Board3D.init(document.getElementById("board3d"), onSquareClick, sq =>
+    (game.board[sq] || " ")[0] === game.turn || state.selected != null && state.legal.some(m => m.from === state.selected && m.to === sq));
   FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, () => {
     if (FlatBoard.on) Battle3D.skip();       // switching to the flat view ends a fight in progress
     Board3D.setCovered(FlatBoard.on);
+    layout();
     refreshMarkers();
   });
   Board3D.setCovered(FlatBoard.on);
+
+  // ---------- fitting the screen ----------
+
+  // The battlefield fills the screen and the buttons float on top. This works
+  // out how much is left between them, so no piece hides behind a button.
+  function layout() {
+    const w = window.innerWidth, h = window.innerHeight, tall = h > w;
+    const box = id => document.getElementById(id).getBoundingClientRect();
+    const menu = box("btn-menu"), strip = box("quest-panel"), edge = menu.top;
+    const beside = FlatBoard.on && !tall;                   // the words sit left of the flat board
+    const free = {
+      left: 10, right: 10,
+      top: tall ? menu.bottom + 12 : quest.on || beside ? edge : edge + 54,
+      bottom: strip.height ? h - strip.top + 12 : tall ? h - box("dock").top + 12 : 14,
+    };
+    Board3D.setFree(free);
+    const rim = 14, side = tall ? rim : menu.width + 3 * edge;
+    const room = h - free.top - free.bottom, size = Math.floor(Math.min(w - 2 * side, room - 2 * rim));
+    const css = document.documentElement.style;
+    css.setProperty("--free-bottom", free.bottom + "px");
+    css.setProperty("--flat-size", size + "px");
+    css.setProperty("--flat-top", free.top + (room - size) / 2 + "px");
+  }
+  window.addEventListener("resize", layout);
 
   // ---------- status / trays ----------
 
@@ -46,6 +78,7 @@
 
   function refreshStatus(extra) {
     if (state.over) return;
+    if (!assembled) { statusMsg.textContent = extra; return; }
     const c = game.turn;
     turnBanner.innerHTML = `<span class="shield ${c === "w" ? "shield-w" : "shield-b"}"></span> ${factionName(c)} to move`;
     if (extra) statusMsg.textContent = extra;
@@ -83,8 +116,6 @@
   }
 
   // ---------- input ----------
-
-  let assembled = false;           // have all the pieces arrived?
 
   function onSquareClick(i) {
     if (!assembled || state.busy || state.over) return;
@@ -134,7 +165,7 @@
   }
 
   async function showHint() {
-    if (state.busy || state.over) return;
+    if (!assembled || state.busy || state.over) return;
     if (state.mode === "ai" && game.turn !== state.playerColor) return;
     const id = ++hintId;
     statusMsg.textContent = "Your advisors confer…";
@@ -165,7 +196,9 @@
       victim ? Sound.clang() : Sound.move();
       await FlatBoard.slide(move);
     } else if (victim && battle) {
+      document.body.classList.add("fighting");
       await Battle3D.play(move, game);
+      document.body.classList.remove("fighting");
     } else if (victim) {
       Sound.clang();
       await Board3D.quickCapture(move, capSq);
@@ -182,12 +215,18 @@
     refreshMarkers();
   }
 
+  let moving = Promise.resolve();       // the move being acted out right now, if any
+
   async function executeMove(move) {
-    await performMove(move, state.battles);
+    const mine = epoch;
+    await (moving = performMove(move, state.battles));
+    if (mine !== epoch) return;         // a new game was started during the fight
     renderCaptured();
     refreshStatus();
 
     const st = game.status();
+    state.over = st.over;
+    keep();
     if (st.over) return endGame(st);
     if (game.inCheck()) Sound.check();
 
@@ -207,6 +246,41 @@
     }, 450);
   }
 
+  // ---------- remembering the game ----------
+  // An iPad may close the game while he's looking at something else, so every
+  // move is written down, with the choices he made for this campaign.
+
+  const KEPT = "cor-game-v1";
+  let fromStart = true;            // false once a test has set up a position of its own
+
+  function keep() {
+    const own = quest.on ? { g: quest.saved.g, over: quest.saved.over } : { g: game, over: state.over };
+    if (!fromStart) return;
+    const moves = own.over ? [] : own.g.history.map(({ move: m }) => [m.from, m.to, m.promo || 0]);
+    const { mode, aiLevel, playerColor, battles } = state;
+    try { localStorage.setItem(KEPT, JSON.stringify({ mode, aiLevel, playerColor, battles, moves })); } catch (e) {}
+  }
+
+  function recall() {
+    try {
+      const k = JSON.parse(localStorage.getItem(KEPT));
+      if (!k) return;
+      if (k.mode === "ai" || k.mode === "2p") state.mode = k.mode;
+      if (LEVELS.some(l => l[0] === k.aiLevel)) state.aiLevel = k.aiLevel;
+      if (k.playerColor === "w" || k.playerColor === "b") state.playerColor = k.playerColor;
+      state.battles = k.battles !== false;
+      const g = new Engine.Game();
+      for (const [from, to, promo] of k.moves) {
+        const m = g.legalMoves().find(m => m.from === from && m.to === to && (m.promo || 0) === promo);
+        if (!m) return;                        // not a game we can follow: start afresh
+        g.make(m);
+      }
+      if (g.status().over) return;
+      Object.assign(game, copyOf(g));
+      if (g.history.length) state.lastMove = g.history[g.history.length - 1].move;
+    } catch (e) { console.warn("saved game:", e); }
+  }
+
   // ---------- promotion ----------
 
   function choosePromotion(color) {
@@ -222,7 +296,7 @@
         const btn = document.createElement("button");
         btn.className = "promo-btn";
         let art = Pieces.svg(t, color);
-        try { art = `<img src="${Board3D.portrait(t, color, 160)}" alt="">`; } catch (e) {}      // the drawn icon is the fallback
+        art = portrait(t, color) || art;      // the drawn icon is the fallback
         btn.innerHTML = art + `<span>${Pieces.NAMES[color + t]}</span>`;
         btn.addEventListener("click", () => { overlay.remove(); resolve(t); });
         row.appendChild(btn);
@@ -267,7 +341,7 @@
     const again = document.createElement("button");
     again.className = "btn";
     again.textContent = "⚔ New Campaign";
-    again.addEventListener("click", () => { overlay.remove(); newGame(); });
+    again.addEventListener("click", () => { overlay.remove(); openSetup(); });
     const view = document.createElement("button");
     view.className = "btn btn-ghost";
     view.textContent = "View Board";
@@ -290,11 +364,14 @@
     return c;
   }
 
-  function newGame() {
+  async function newGame() {
     epoch++;
+    Battle3D.skip();
+    await moving;                       // let a move in progress finish before clearing the board
     clearHint();
     document.getElementById("gameover-overlay")?.remove();
     game.load(Engine.START_FEN);
+    fromStart = true;
     state.selected = null;
     state.lastMove = null;
     state.busy = false;
@@ -304,16 +381,18 @@
     refreshMarkers();
     renderCaptured();
     refreshStatus();
+    keep();
     if (state.mode === "ai" && game.turn !== state.playerColor) aiTurn();
   }
 
   function faceFrom(color) {
-    Board3D.setHome(color, quest.on ? 13 : undefined);      // puzzles need every square in view
+    Board3D.setHome(color);
     FlatBoard.setSide(color);
   }
 
   function undo() {
-    if (state.busy || game.history.length === 0) return;
+    if (!assembled || state.busy || game.history.length === 0) return;
+    if (state.mode === "ai" && state.playerColor === "b" && game.history.length === 1) return;     // only the enemy has moved
     clearHint();
     document.getElementById("gameover-overlay")?.remove();
     state.over = false;
@@ -325,23 +404,71 @@
     refreshMarkers();
     renderCaptured();
     refreshStatus();
+    keep();
   }
 
   const $ = id => document.getElementById(id);
 
-  $("mode-select").addEventListener("change", e => {
-    state.mode = e.target.value;
-    $("ai-options").style.display = state.mode === "ai" ? "" : "none";
-    newGame();
-  });
-  $("level-select").addEventListener("change", e => { state.aiLevel = e.target.value; });
-  $("color-select").addEventListener("change", e => { state.playerColor = e.target.value; newGame(); });
-  $("btn-new").addEventListener("click", newGame);
-  for (const id of ["mode-select", "color-select", "btn-new"]) $(id).disabled = true;      // until the armies are here
+  // ---------- the menu ----------
+
+  function openMenu() { $("menu").hidden = false; $("menu").firstElementChild.focus({ preventScroll: true }); }
+  function closeMenu() { $("menu").hidden = true; }
+  $("btn-menu").addEventListener("click", openMenu);
+  $("menu").addEventListener("click", e => { if (e.target === $("menu") || e.target.closest(".q-close")) closeMenu(); });
+  window.addEventListener("keydown", e => { if (e.key === "Escape") { closeMenu(); closeSetup(); } });
+
+  // ---------- New Campaign ----------
+  // Nothing about the game on the board changes until Start is pressed.
+
+  function portrait(type, color) {
+    try { return `<img src="${Board3D.portrait(type, color)}" alt="">`; } catch (e) { return ""; }
+  }
+
+  function closeSetup() { const s = $("setup-overlay"); if (s) s.remove(); }
+
+  function openSetup() {
+    closeMenu();
+    closeSetup();
+    const card = (name, chosen) => ([value, face, label, about]) => `
+      <label class="card"><input type="radio" name="${name}" value="${value}"${value === chosen ? " checked" : ""}>
+        ${portrait(face[1], face[0])}<span><strong>${label}</strong><small>${about}</small></span></label>`;
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.id = "setup-overlay";
+    overlay.innerHTML = `<form class="modal sheet setup" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <button type="button" class="q-close" aria-label="Close">✕</button>
+      <h2 id="setup-title">New Campaign</h2>
+      <fieldset><legend>Who will you face?</legend><div class="cards">${[
+        ["ai", "bk", "The Computer", "Pick how strong it is"], ["2p", "wk", "A Friend", "Take turns on this screen"],
+      ].map(card("mode", state.mode)).join("")}</div></fieldset>
+      <fieldset class="versus-computer"><legend>How strong?</legend><div class="cards cards-six">${LEVELS.map(card("level", state.aiLevel)).join("")}</div></fieldset>
+      <fieldset class="versus-computer"><legend>Which army will you lead?</legend><div class="cards">${[
+        ["w", "wq", "The Ivory Order", "You move first"], ["b", "bq", "The Obsidian Legion", "The enemy moves first"],
+      ].map(card("color", state.playerColor)).join("")}</div></fieldset>
+      <p class="versus-friend">The Ivory Order moves first.</p>
+      ${game.history.length && !state.over ? "<p>This ends the game you're playing now.</p>" : ""}
+      <button class="btn">⚔ Start</button></form>`;
+    const form = overlay.firstChild;
+    const show = () => form.classList.toggle("friend", form.elements.mode.value === "2p");
+    form.addEventListener("change", show);
+    show();
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      Object.assign(state, { mode: form.elements.mode.value, aiLevel: form.elements.level.value, playerColor: form.elements.color.value });
+      closeSetup();
+      newGame();
+    });
+    overlay.addEventListener("click", e => { if (e.target === overlay || e.target.closest(".q-close")) closeSetup(); });
+    document.body.appendChild(overlay);
+  }
+
+  $("btn-new").addEventListener("click", openSetup);
+  $("orbit-hint").addEventListener("animationend", e => e.target.remove());       // said once is enough
   $("btn-undo").addEventListener("click", undo);
-  $("btn-flip").addEventListener("click", () => { Board3D.flipCamera(); FlatBoard.flip(); });
+  $("btn-flip").addEventListener("click", () => { closeMenu(); Board3D.flipCamera(); FlatBoard.flip(); });
+  $("btn-view").addEventListener("click", () => { closeMenu(); faceFrom(quest.on ? quest.color : state.mode === "ai" ? state.playerColor : "w"); });
   $("btn-hint").addEventListener("click", showHint);
-  $("toggle-battles").addEventListener("change", e => { state.battles = e.target.checked; });
+  $("toggle-battles").addEventListener("change", e => { state.battles = e.target.checked; keep(); });
   $("toggle-sound").addEventListener("change", e => { Sound.setMuted(!e.target.checked); });
   $("toggle-sound").checked = !Sound.muted;
   $("toggle-scene").checked = Scenery3D.enabled;
@@ -359,6 +486,7 @@
     get idle() { return !state.busy; },
     get battles() { return state.battles; },
     copy: () => copyOf(game),
+    layout,
 
     // set the player's own game aside and hand the board to a quest
     enter(onMove) {
@@ -367,8 +495,7 @@
       Object.assign(quest, { on: true, locked: true, onMove });
       state.over = false;
       document.body.classList.add("questing");
-      window.dispatchEvent(new Event("resize"));      // the board may change size
-      window.scrollTo(0, 0);
+      layout();
     },
 
     // give the board back, exactly as it was
@@ -381,7 +508,7 @@
       Object.assign(state, { lastMove: quest.saved.lastMove, over: quest.saved.over, selected: null, hint: null, mark: null });
       quest.saved = null;
       document.body.classList.remove("questing");
-      window.dispatchEvent(new Event("resize"));
+      layout();
       Board3D.syncTo(game);
       faceFrom(state.mode === "ai" ? state.playerColor : "w");
       refreshMarkers();
@@ -425,6 +552,7 @@
   window.debugLoad = fen => {
     epoch++;
     clearHint();
+    fromStart = false;
     game.load(fen);
     state.selected = null;
     state.lastMove = null;
@@ -436,6 +564,10 @@
     refreshStatus();
   };
 
+  recall();
+  $("toggle-battles").checked = state.battles;
+  layout();
+  faceFrom(state.mode === "ai" ? state.playerColor : "w");
   refreshStatus("Summoning the armies…");
   // pieces take their squares as they arrive; play starts when all are here
   Pieces3D.load((done, total) => {
@@ -444,11 +576,12 @@
   }).then(ok => {
     if (!ok) console.warn("Some characters are unavailable — using built-in pieces.");
     assembled = true;
-    for (const id of ["mode-select", "color-select", "btn-new"]) $(id).disabled = false;
+    document.body.classList.add("ready");
     Board3D.syncTo(game);
     refreshMarkers();
     renderCaptured();
-    refreshStatus();
+    refreshStatus(game.history.length ? "Welcome back! Your game is just as you left it." : "");
+    if (state.mode === "ai" && game.turn !== state.playerColor) aiTurn();
     window.dispatchEvent(new Event("armies-ready"));
   });
 })();

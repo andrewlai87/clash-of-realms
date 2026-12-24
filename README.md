@@ -38,7 +38,9 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
 - **Cinematic capture battles** — melee pieces lunge and slash, mages hurl
   spell projectiles, tower golems leap and ground-slam. The capturing piece
   always wins, so chess strategy stays pure. Click any battle to skip it;
-  toggle battles off entirely in the panel.
+  toggle battles off entirely in the Menu.
+- **Made for the iPad** — the battlefield fills the screen either way up, with a few
+  large buttons on top; a game in progress is remembered if the app is closed.
 - **AI opponent** — six difficulty levels, from Squire to Archmage,
   minimax search with alpha-beta pruning. Or play a friend in local 2-player.
 - **Quests** — a campaign that teaches chess ideas, one realm each, in three
@@ -70,7 +72,7 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
 
 ```
 index.html      page shell
-css/style.css   all styling (board, panel, battle arena, modals)
+css/style.css   all styling (buttons, quest strip, menus)
 js/engine.js    chess rules engine (board state, move gen, make/undo, perft)
 js/ai.js        computer opponent (negamax + alpha-beta, piece-square tables)
 js/pieces.js    SVG fantasy piece art + faction palettes

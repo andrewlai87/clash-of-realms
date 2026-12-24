@@ -16,82 +16,57 @@
 </head>
 <body>
 
+  <div id="board3d-wrap">
+    <div id="board3d"></div>
+    <div id="battle3d-banner" hidden></div>
+    <div id="orbit-hint">drag to look around &nbsp;·&nbsp; scroll to zoom &nbsp;·&nbsp; click a piece to command it</div>
+  </div>
+
   <header>
     <h1>⚔ Clash of Realms</h1>
     <p class="tagline">The Ivory Order &nbsp;·&nbsp; a fantasy chess saga &nbsp;·&nbsp; The Obsidian Legion</p>
   </header>
 
-  <main>
-    <div id="board3d-wrap">
-      <div id="board3d"></div>
-      <div id="battle3d-banner" hidden></div>
-      <div id="orbit-hint">drag to orbit &nbsp;·&nbsp; scroll to zoom &nbsp;·&nbsp; click a piece to command it</div>
+  <!-- everything that floats over the battlefield -->
+  <div id="hud">
+    <button class="pad pad-gold" id="btn-quests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg><span>Quests</span></button>
+    <section id="status-panel" aria-live="polite">
+      <div id="turn-banner"></div>
+      <div id="status-msg"></div>
+    </section>
+    <button class="pad" id="btn-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16" class="line"/></svg><span>Menu</span></button>
+    <div id="dock">
+      <button class="pad" id="btn-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a6.8 6.8 0 0 0-4 12.3c.8.6 1.2 1.4 1.2 2.2h5.6c0-.8.4-1.6 1.2-2.2a6.8 6.8 0 0 0-4-12.3z"/><path d="M9.6 19.2h4.8M10.5 21.5h3" class="line"/></svg><span>Hint</span></button>
+      <button class="pad" id="btn-undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L4 10l5 5M4.5 10H14a5 5 0 0 1 0 10h-3" class="line"/></svg><span>Undo</span></button>
+      <button class="pad" id="btn-flat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z" class="line"/><path d="M4 4h8v8H4zM12 12h8v8h-8z"/></svg><span>Flat</span></button>
     </div>
+    <section id="quest-panel" hidden></section>
+  </div>
 
-    <aside id="panel">
-      <section class="panel-box" id="quest-panel" hidden></section>
-      <div id="board-tools">
-        <button class="btn" id="btn-quests">Quests</button>
-        <button class="btn btn-ghost" id="btn-flat"></button>
+  <div class="modal-overlay" id="menu" hidden>
+    <div class="modal sheet" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+      <button class="q-close" aria-label="Close">✕</button>
+      <h2 id="menu-title">Menu</h2>
+      <div class="menu-row">
+        <button class="btn own-game" id="btn-new">⚔ New Campaign</button>
+        <button class="btn btn-ghost own-game" id="btn-flip">⇅ Turn the board</button>
+        <button class="btn btn-ghost" id="btn-view">◎ Straighten the view</button>
       </div>
-
-      <section class="panel-box" id="status-panel">
-        <div id="turn-banner"></div>
-        <div id="status-msg"></div>
-      </section>
-
-      <section class="panel-box" id="command-panel">
-        <h3>Command</h3>
-        <div class="ctl-row">
-          <label for="mode-select">Foe</label>
-          <select id="mode-select">
-            <option value="ai" selected>The Computer</option>
-            <option value="2p">A Friend (2P)</option>
-          </select>
-        </div>
-        <div id="ai-options">
-          <div class="ctl-row">
-            <label for="level-select">Cunning</label>
-            <select id="level-select">
-              <option value="squire">Squire (novice)</option>
-              <option value="manatarms">Man-at-Arms (easy)</option>
-              <option value="knight" selected>Knight (medium)</option>
-              <option value="champion">Champion (hard)</option>
-              <option value="warlord">Warlord (expert)</option>
-              <option value="archmage">Archmage (master)</option>
-            </select>
-          </div>
-          <div class="ctl-row">
-            <label for="color-select">You lead</label>
-            <select id="color-select">
-              <option value="w" selected>The Ivory Order</option>
-              <option value="b">The Obsidian Legion</option>
-            </select>
-          </div>
-        </div>
-        <div class="btn-row">
-          <button class="btn" id="btn-new">⚔ New Campaign</button>
-          <button class="btn btn-ghost" id="btn-undo">↩ Undo</button>
-          <button class="btn btn-ghost" id="btn-flip">⇅ Flip</button>
-          <button class="btn btn-ghost" id="btn-hint">💡 Hint</button>
-        </div>
-        <div class="toggle-row">
-          <label><input type="checkbox" id="toggle-battles" checked> Battle scenes</label>
-          <label><input type="checkbox" id="toggle-sound" checked> Sound</label>
-          <label><input type="checkbox" id="toggle-gfx" checked> Rich graphics</label>
-          <label><input type="checkbox" id="toggle-scene" checked> Battlefield</label>
-        </div>
-      </section>
-
-      <section class="panel-box" id="fallen-panel">
+      <div class="toggle-row">
+        <label><input type="checkbox" id="toggle-battles" checked> Battle scenes</label>
+        <label><input type="checkbox" id="toggle-sound" checked> Sound</label>
+        <label><input type="checkbox" id="toggle-gfx" checked> Rich graphics</label>
+        <label><input type="checkbox" id="toggle-scene" checked> Battlefield</label>
+      </div>
+      <section class="own-game" id="fallen-panel">
         <h3>The Fallen</h3>
         <div class="captured-label">Ivory Order</div>
         <div class="captured-row" id="captured-w"></div>
         <div class="captured-label">Obsidian Legion</div>
         <div class="captured-row" id="captured-b"></div>
       </section>
-    </aside>
-  </main>
+    </div>
+  </div>
 
   <script src="js/engine.js"></script>
   <script src="js/pieces.js"></script>
@@ -134,7 +109,7 @@
     // Touch devices get touch wording in the hint.
     if (window.matchMedia && matchMedia("(pointer: coarse)").matches) {
       document.getElementById("orbit-hint").innerHTML =
-        "drag to orbit &nbsp;·&nbsp; pinch to zoom &nbsp;·&nbsp; tap a piece to command it";
+        "drag to look around &nbsp;·&nbsp; pinch to zoom &nbsp;·&nbsp; tap a piece to command it";
     }
   </script>
 </body>

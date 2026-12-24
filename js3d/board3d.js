@@ -11,6 +11,8 @@ const Board3D = (() => {
   let renderer, scene, camera, container;
   let lookTarget = new THREE.Vector3(0, 0.2, 0);
   const orbit = { theta: 0, phi: 0.98, radius: 11.6 };
+  let home = { phi: 0.98, radius: 11.6 };                  // the view that fits the whole board: see fit()
+  let free = { top: 0, right: 0, bottom: 0, left: 0 };     // screen edges taken up by buttons and words
   let cinematic = false;
   let covered = false;       // the flat view is on top
   let sun = null;            // the light that casts shadows
@@ -22,7 +24,7 @@ const Board3D = (() => {
   const effects = [];       // frame-updated particles: {update(dt,t) -> alive}
   const flames = [];
   const animExtra = new Set();   // detached groups (e.g. battle victims) still animating
-  let onSquareClick = null;
+  let onSquareClick = null, isUseful = null;
 
   function tickPiece(p, now, mixerDt) {
     if (p.userData.animate) p.userData.animate(now);
@@ -42,7 +44,9 @@ const Board3D = (() => {
 
   // ---------- init ----------
 
-  function init(containerEl, clickHandler) {
+  // `useful`: would a tap on this square do anything right now?
+  function init(containerEl, clickHandler, useful) {
+    isUseful = useful;
     container = containerEl;
     onSquareClick = clickHandler;
 
@@ -76,7 +80,6 @@ const Board3D = (() => {
 
     bindInput();
     resize();
-    window.addEventListener("resize", resize);
 
     let last = performance.now();
     let lastFrameAt = 0, frameNo = 0;
@@ -137,9 +140,7 @@ const Board3D = (() => {
 
   // how sharply to draw, and how often to redraw shadows
   function applyQuality() {
-    const { scale, spare, shadowEvery } = Tune3D.step;
-    const cap = Gfx3D.rich ? 2 : 1.5;                    // "off" is a genuinely lighter picture
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap) * scale);
+    const { spare, shadowEvery } = Tune3D.step;
     Gfx3D.setSpare(spare);
     renderer.shadowMap.autoUpdate = Gfx3D.rich && shadowEvery === 1;
     renderer.shadowMap.needsUpdate = true;
@@ -189,13 +190,66 @@ const Board3D = (() => {
     });
   }
 
+  // Dots per point. Filling the screen takes far more of them than a small
+  // board did, so there is a limit on the total, lower on a tablet.
+  const touch = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+  function sharpness(w, h) {
+    const cap = Gfx3D.rich ? 2 : 1.5;                    // "off" is a genuinely lighter picture
+    const most = (Gfx3D.rich ? 2.6e6 : 1.8e6) * (touch ? 1 : 1.7);
+    return Math.min(window.devicePixelRatio, cap, Math.sqrt(most / (w * h))) * Tune3D.step.scale;
+  }
+
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
+    if (!w || !h) return;
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    const was = home;
+    home = fit(w, h);
+    orbit.radius = clampRadius(orbit.radius * home.radius / was.radius);      // keep whatever zoom the player chose
+    if (Math.abs(orbit.phi - was.phi) < 0.01) orbit.phi = home.phi;
+    camera.setViewOffset(w, h, -home.dx, -home.dy, w, h);
+    const away = Math.max(0, home.radius - 11.6);        // a camera that stands further off mustn't lose the board in the mist
+    scene.fog.near = 16 + away;
+    scene.fog.far = 34 + away;
+    renderer.setPixelRatio(sharpness(w, h));
     renderer.setSize(w, h);
     Gfx3D.resize(w, h);
   }
+
+  // The closest view that shows every square and every figure inside the free
+  // part of the screen, and how far to slide the picture to centre it there.
+  // A tall screen looks down more steeply, which makes the squares bigger.
+  const OUTLINE = [[-4.45, 0, 4.45], [4.45, 0, 4.45], [-4.45, 0, -4.45], [4.45, 0, -4.45], [0, 2.1, -3.5], [-4, 1.6, -3.5], [4, 1.6, -3.5], [-4.2, 1.6, 3.5], [4.2, 1.6, 3.5]];
+  function fit(w, h) {
+    const W = Math.max(80, w - free.left - free.right), H = Math.max(80, h - free.top - free.bottom);
+    const phi = 0.72 + 0.26 * Math.max(0, Math.min(1, (W / H - 0.8) / 0.4));
+    const cam = new THREE.PerspectiveCamera(camera.fov, w / h, 0.1, 100), v = new THREE.Vector3();
+    const bounds = r => {
+      cam.position.set(0, 0.2 + r * Math.cos(phi), r * Math.sin(phi));
+      cam.lookAt(0, 0.2, 0);
+      cam.updateMatrixWorld();
+      const xs = [], ys = [];
+      for (const p of OUTLINE) { v.set(...p).project(cam); xs.push((v.x + 1) / 2 * w); ys.push((1 - v.y) / 2 * h); }
+      return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    };
+    let lo = 7, hi = 60;
+    for (let i = 0; i < 24; i++) {
+      const r = (lo + hi) / 2, [x0, x1, y0, y1] = bounds(r);
+      if (x1 - x0 <= W && y1 - y0 <= H) hi = r; else lo = r;
+    }
+    const [x0, x1, y0, y1] = bounds(hi);
+    return { phi, radius: hi, dx: free.left + W / 2 - (x0 + x1) / 2, dy: free.top + H / 2 - (y0 + y1) / 2 };
+  }
+
+  function setFree(edges) { free = edges; resize(); }
+
+  // how much further back a fight must be filmed to fit the free part of the screen
+  function shotScale() {
+    const w = container.clientWidth, h = container.clientHeight;
+    return Math.max(1, Math.min(1.8, 0.9 * h / Math.min(w - free.left - free.right, h - free.top - free.bottom)));
+  }
+
+  const clampRadius = r => Math.max(6, Math.min(Math.max(18, home.radius * 1.3), r));
 
   function buildLights() {
     scene.add(new THREE.HemisphereLight(0x9585b8, 0x241a2a, 0.28));
@@ -321,8 +375,6 @@ const Board3D = (() => {
     let dragging = false;
     let pinch = null;           // { dist, radius } captured when a 2nd finger lands
 
-    const clampRadius = r => Math.max(6, Math.min(18, r));
-
     el.addEventListener("pointerdown", e => {
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
@@ -391,14 +443,27 @@ const Board3D = (() => {
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects([...tiles, ...piecesGroup.children], true);
+    let sq = null;
     for (const h of hits) {
       let o = h.object, seen = o.visible;          // rays also hit hidden things, such as an effect waiting its turn
       while (o && o.userData.sq === undefined) { o = o.parent; seen = seen && !!o && o.visible; }
-      if (o && seen) {
-        if (onSquareClick) onSquareClick(o.userData.sq);
-        return;
-      }
+      if (o && seen) { sq = o.userData.sq; break; }
     }
+    // fingers are blunt: a tap that would do nothing goes to a figure it just missed
+    if (sq == null || !isUseful(sq)) sq = nearMiss(raycaster.ray) ?? sq;
+    if (sq != null) onSquareClick(sq);
+  }
+
+  function nearMiss(ray) {
+    let best = null, least = 0.28;
+    for (let i = 0; i < 64; i++) {
+      const g = pieces[i];
+      if (!g || !isUseful(i)) continue;
+      const foot = new THREE.Vector3(worldX(i), 0.1, worldZ(i)), head = foot.clone().setY(1);
+      const d = Math.sqrt(ray.distanceSqToSegment(foot, head));
+      if (d < least) { least = d; best = i; }
+    }
+    return best;
   }
 
   // ---------- pieces ----------
@@ -463,7 +528,10 @@ const Board3D = (() => {
   }
 
   // A still picture of one character, for the quest screens.
-  function portrait(type, color, size = 256) {
+  const portraits = {};
+  function portrait(type, color) { return portraits[color + type] = portraits[color + type] || takePortrait(type, color, 256); }
+
+  function takePortrait(type, color, size) {
     const stage = new THREE.Scene();
     stage.environment = scene.environment;
     const g = Pieces3D.build(type, color);
@@ -907,7 +975,7 @@ const Board3D = (() => {
 
   function syncOrbitFromCamera() {
     const off = camera.position.clone().sub(lookTarget);
-    orbit.radius = Math.max(6, Math.min(18, off.length()));
+    orbit.radius = clampRadius(off.length());
     orbit.phi = Math.max(0.28, Math.min(1.28, Math.acos(off.y / off.length())));
     orbit.theta = Math.atan2(off.x, off.z);
   }
@@ -952,10 +1020,10 @@ const Board3D = (() => {
     });
   }
 
-  function setHome(color, radius = 11.6) {
+  function setHome(color) {
     orbit.theta = color === "w" ? 0 : Math.PI;
-    orbit.phi = 0.98;
-    orbit.radius = radius;
+    orbit.phi = home.phi;
+    orbit.radius = home.radius;
   }
 
   return {
@@ -964,7 +1032,7 @@ const Board3D = (() => {
     setSelection, setLastMove, setCheck, setHint,
     spawnBurst, dustRing, shake, trackAnim, untrackAnim,
     addEffect: fn => { effects.push(fn); },
-    cinematicTo, cinematicRestore, flipCamera, setHome, onSkip,
+    cinematicTo, cinematicRestore, flipCamera, setHome, setFree, shotScale, onSkip,
     setRichGraphics, glow,
     setCovered: on => { covered = on; },
     setScenery: on => Scenery3D.setEnabled(on),

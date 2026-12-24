@@ -119,7 +119,7 @@ const Quests = (() => {
     await Realm.exit();
   }
 
-  // ---------- the panel beside the board ----------
+  // ---------- the panel under the board ----------
 
   const faces = {};
   function face(type, color) {
@@ -140,6 +140,7 @@ const Quests = (() => {
       <p class="q-say" aria-live="polite"></p>
       <div class="btn-row"></div>`;
     ui = { say: el.querySelector(".q-say"), row: el.querySelector(".btn-row"), pips: [...el.querySelectorAll(".q-pips i")], side: el.querySelector(".q-side") };
+    Realm.layout();                      // the board makes room
   }
 
   const say = (html, tone) => { ui.say.innerHTML = html; ui.say.className = "q-say " + (tone || ""); };
@@ -583,7 +584,7 @@ const Quests = (() => {
         row.id = "prize-" + key;
         row.innerHTML = `<input type="checkbox"> ${label}`;
         row.firstChild.addEventListener("change", e => { save.prizes[key] = e.target.checked; store(); showPrizes(); });
-        document.querySelector("#command-panel .toggle-row").appendChild(row);
+        document.querySelector("#menu .toggle-row").appendChild(row);
       }
       if (row) row.firstChild.checked = !!save.prizes[key];
       QuestFX.setAmbient(key, won && !!save.prizes[key]);
