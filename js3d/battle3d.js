@@ -262,6 +262,7 @@ const Battle3D = (() => {
     }));
     const orb = new THREE.Group();
     const halo = blot(0x5a1fd0, 1, 0.55), heart = blot(0xe9d8ff, 1.8, 0.9);
+    halo.layers.set(1); heart.layers.set(1);  // light, not something solid
     orb.add(halo, heart);
     const light = Board3D.glow(hex, 0, 7);
     if (!skipped) Board3D.scene.add(orb, light);

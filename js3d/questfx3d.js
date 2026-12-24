@@ -39,6 +39,7 @@ const QuestFX = (() => {
       map: TEX, color: new THREE.Color(pick(colors)).multiplyScalar(1.2),
       transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
+    m.layers.set(1);          // light, not something solid
     m.position.copy(pos);
     Board3D.scene.add(m);
     let age = 0;

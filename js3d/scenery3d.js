@@ -148,6 +148,7 @@ const Scenery3D = (() => {
         color: new THREE.Color(hex).multiplyScalar(2.5), size, transparent: true, opacity: 0.85,
         blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
       }));
+      pts.layers.set(1);      // not in the soft-shading pass: it gives dots no size, and some come out as huge squares that flicker
       pts.frustumCulled = false;
       root.add(pts);
       tickers.push(s => {
