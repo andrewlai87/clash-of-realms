@@ -805,8 +805,13 @@ const Pieces3D = (() => {
     for (let i = 0; i < 16; i++) { g.beginPath(); g.arc((i + 0.5) * S / 16, S * 0.915, 4.2, 0, 7); g.fill(); }
     for (let i = 0; i < 11; i++) { g.beginPath(); g.arc(S * 0.5, (i + 0.5) * S * 0.83 / 11, 4.2, 0, 7); g.fill(); }
     g.fillStyle = "#cf9a34";
-    for (const s of [-1, 1]) for (const [y, r] of [[0.67, 11], [0.45, 8]]) for (let k = 0; k < 4; k++) {          // a small gold flower either side
-      g.beginPath(); g.ellipse(S * (0.5 + s * 0.17) + Math.cos(k * 1.571) * r * 0.6, S * y + Math.sin(k * 1.571) * r * 0.6, r * 0.62, r * 0.3, k * 1.571, 0, 7); g.fill();
+    for (const s of [-1, 1]) for (const [y, r] of [[0.65, 19], [0.42, 13]]) {          // gold stars either side
+      g.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = k * Math.PI / 5 - Math.PI / 2, d = k % 2 ? r * 0.42 : r;
+        g.lineTo(S * (0.5 + s * 0.17) + Math.cos(a) * d, S * y + Math.sin(a) * d * 0.72);
+      }
+      g.fill();
     }
     mitreSilk = new THREE.CanvasTexture(c);
     mitreSilk.encoding = THREE.sRGBEncoding;
@@ -2080,8 +2085,42 @@ const Pieces3D = (() => {
         c.position.set(Math.cos(a) * 0.36, h * 0.55 + Math.sin(s * 2 + i * 1.7) * 0.1, Math.sin(a) * 0.36);
         c.rotation.y = s * 2 + i;
       });
+      if (g.userData.runes) g.userData.runes.opacity = 0.72 + Math.sin(s * 1.6) * 0.2;
       if (flare) flare.scale.setScalar(0.85 + Math.sin(s * 8) * 0.18);
     };
+  }
+
+  // eight signs of light, side by side, for the hem of his robe
+  let runeMarks = null;
+  function runeSheet() {
+    if (runeMarks) return runeMarks;
+    const S = 64, c = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = S * 8; c.height = S;
+    // moons, stars and suns: signs of our own, since real runes can carry meanings that
+    // don't belong in a child's game
+    g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = 6; g.lineCap = g.lineJoin = "round";
+    const TAU = Math.PI * 2, H = S / 2;
+    const ring = r => { g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke(); };
+    const dot = r => { g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill(); };
+    const star = (points, r, inner) => {
+      g.beginPath();
+      for (let k = 0; k < points * 2; k++) { const a = k * Math.PI / points - Math.PI / 2, d = k % 2 ? r * inner : r; g.lineTo(Math.cos(a) * d, Math.sin(a) * d); }
+      g.closePath();
+    };
+    const moon = () => { g.beginPath(); g.arc(0, 0, 21, 0.75, TAU - 0.75); g.arc(12, 0, 14.7, -1.337, 1.337, true); g.closePath(); g.fill(); };
+    [
+      () => moon(),
+      () => { star(4, 25, 0.3); g.fill(); },
+      () => { ring(10); for (let k = 0; k < 8; k++) { const a = k * TAU / 8; g.beginPath(); g.moveTo(Math.cos(a) * 18, Math.sin(a) * 18); g.lineTo(Math.cos(a) * 24, Math.sin(a) * 24); g.stroke(); } },
+      () => { star(5, 24, 0.42); g.fill(); },
+      () => { ring(20); dot(7); },
+      () => { star(4, 25, 0.3); g.fill(); },
+      () => moon(),
+      () => { star(5, 24, 0.42); g.fill(); },
+    ].forEach((sign, n) => { g.save(); g.translate(n * S + H, H); sign(); g.restore(); });
+    runeMarks = new THREE.CanvasTexture(c);
+    runeMarks.anisotropy = 4;
+    return runeMarks;
   }
 
   // The robe below his belt: cloth to the ground, a white stole edged in gold down the front and back.
@@ -2102,9 +2141,15 @@ const Pieces3D = (() => {
       rows.push({ x: 0, z: -0.01 * v, y: top + (hem - top) * v, r: belt.map(b => (b + (0.2 - b) * k) * (v ? 1.09 : 1.05) + 0.235 * Math.pow(v, 0.95)) });
     }
     const cloth = ([r, g, b], rough, metal) => { const m = new THREE.MeshStandardMaterial({ roughness: rough, metalness: metal }); m.color.setRGB(r, g, b); return m; };
+    const runes = new THREE.MeshBasicMaterial({
+      map: runeSheet(), color: new THREE.Color(0x7fc8ff).multiplyScalar(2.2), transparent: true, opacity: 0.8,
+      blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    g.userData.runes = runes;
     // it turns with his hips but always hangs straight down
     const hang = new THREE.Object3D();
     return makeSkirt(g, {
+      runes,
       rows, fitted: 1, hang, sway: h * 0.3, pleats: 12, depth: 0.105, sash: 1, hem: 2,
       cloth: cloth(VEST.blue, 0.72, 0), trim: cloth(VEST.gold, 0.5, 0.35), panel: cloth(VEST.white, 0.7, 0),
       bands: [[24, 25], [35, 36], [84, 85], [95, 96]], panels: [[25, 35], [85, 95]],
@@ -2206,6 +2251,28 @@ const Pieces3D = (() => {
     sheet.castShadow = sheet.receiveShadow = true;
     sheet.frustumCulled = false;
     g.add(sheet);
+    if (opts.runes) {
+      // signs woven in above the hem: the same moving points, drawn once more in light
+      const signs = [], where = new Float32Array(U * V * 2), low = V - 2 - (opts.hem || 1), tall = 3, wide = 6, plain = u => !(opts.bands || []).concat(opts.panels || []).some(([a, b]) => u + wide > a && u < b);
+      for (let n = 0; n * 8 + 7 < U; n++) {
+        const u0 = n * 8 + 1;
+        if (!plain(u0)) continue;
+        for (let r = 0; r <= tall; r++) for (let c = 0; c <= wide; c++) {
+          const k = (low - r) * U + u0 + c;
+          where.set([(n * 5 % 8 + 1 - c / wide) / 8, r / tall], k * 2);          // (seen from outside, u runs right to left)
+          if (r < tall && c < wide) signs.push(k, k - U, k + 1, k + 1, k - U, k - U + 1);
+        }
+      }
+      const over = new THREE.BufferGeometry();
+      over.setIndex(signs);
+      over.setAttribute("position", pa);
+      over.setAttribute("uv", new THREE.BufferAttribute(where, 2));
+      const light = new THREE.Mesh(over, opts.runes);
+      light.frustumCulled = false;
+      light.renderOrder = 1;
+      light.layers.set(1);
+      g.add(light);
+    }
 
     const M = new THREE.Matrix4(), inv = new THREE.Matrix4(), turn = new THREE.Matrix4(), qt = new THREE.Quaternion(), v3 = new THREE.Vector3(), size = new THREE.Vector3();
     const legs = (opts.legs || []).filter(l => l[0] && l[1]).map(([a, b, r]) => ({ a, b, r, p: new THREE.Vector3(), q: new THREE.Vector3() }));
