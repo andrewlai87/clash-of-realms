@@ -2855,32 +2855,18 @@ const Pieces3D = (() => {
     g.userData.blaze = k => { for (const [m, i] of skins) m.emissiveIntensity = i * (1 + k * 0.2); };
     g.userData.ashDeath = true;
     g.userData.lift = lift;
-    // tongues of sunfire streaming off the bird
-    const flames = [];
-    const geo = new THREE.IcosahedronGeometry(0.05, 1);
-    for (let i = 0; i < 14; i++) {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-        color: new THREE.Color(i % 3 ? 0xffb347 : 0xfff0b0).multiplyScalar(i % 3 ? 1.3 : 1.9), transparent: true,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }));
-      g.add(m);
-      flames.push({ m, off: i / 14, a: i * 2.399, sp: 0.7 + (i % 4) * 0.14 });
-    }
+    // her five long tail feathers burn
+    const bone = name => { let hit = null; root.traverse(o => { if (o.isBone && o.name.startsWith(name + "_")) hit = o; }); return hit; };
+    const flames = Pyre3D.plume(g, [["B_Tail_4", "B_Tail_5"], ["B_Hair_26", "B_Hair_27"], ["B_Hair_32", "B_Hair_33"], ["B_Hair_37", "B_Hair_38"], ["B_Hair_42", "B_Hair_43"]]
+      .map(pair => pair.map(bone)).filter(([a, b]) => a && b));
     const base = addBase(g, color);
     g.userData.animate = t => {
       const s = t * 0.001;
       char.position.y = lift + Math.sin(s * 1.5) * 0.05;
       const down = Math.abs(g.position.y) < 0.03;
       for (const b of base) b.visible = down;
-      for (const f of flames) {
-        const u = (s * f.sp + f.off) % 1;
-        const r = 0.16 * (1 - u * 0.6);
-        f.m.position.set(Math.cos(f.a + s) * r, char.position.y + 0.5 - u * 0.7, Math.sin(f.a + s) * r + 0.1 + u * 0.45);
-        const k = 0.5 + Math.sin(Math.PI * u) * 0.9;
-        f.m.scale.set(k, k * 2, k);
-        f.m.material.opacity = 0.5 * Math.sin(Math.PI * Math.min(1, u * 1.1));
-      }
     };
+    g.userData.postAnimate = () => flames(performance.now() * 0.001);
     return g;
   }
 

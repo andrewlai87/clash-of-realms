@@ -2,9 +2,11 @@
 
 /*
  * pyre3d.js — the Pyromancer's fire: the flames he wears, the streak of flame he travels
- * as, and the small sun he throws. Moved, coloured and torn by the graphics chip.
+ * as, and the small sun he throws. Moved, coloured and torn by the graphics chip. The
+ * Phoenix's burning tail is here too.
  *
  *   Pyre3D.clothe(g, hands)          flames about his feet and in his hands; returns a per-frame updater
+ *   Pyre3D.plume(g, feathers)        flames along her tail feathers; returns a per-frame updater
  *   Pyre3D.travel(opts)              he burns away; then at(t) every frame, and arrive()
  *   Pyre3D.gather(lead, opts)        fire streams together over his head
  *   Pyre3D.hurl(opts)                it flies, and bursts on whoever is there
@@ -114,6 +116,68 @@ const Pyre3D = (() => {
       });
     };
   }
+
+  // ---------- the Phoenix's tail ----------
+
+  // Every flame starts on a feather and is left behind where that feather was a moment ago,
+  // so the fire follows the sweep of the tail, and streams out behind her when she flies.
+  const FEATHERS = 5, FIRE = 0, ASH = 1;
+  const PLUME_VERT = `
+    attribute vec4 seed; attribute float kind;
+    uniform float uT, uBig; uniform vec3 uRoot[${FEATHERS}], uTip[${FEATHERS}], uLag[${FEATHERS}];
+    varying vec2 vUv; varying vec2 vSeed; varying float vAge, vHeat, vKind, vHigh, vShow;
+    ${Magic3D.RND} ${TURN}
+    void main() {
+      float life = kind < 0.5 ? 0.55 : 1.5, turn = uT / life + seed.x, u = fract(turn), age = u * life;
+      vec4 r = rnd(seed + floor(mod(turn, 512.0)) * 0.37);
+      int i = int(min(seed.y * ${FEATHERS}.0, ${FEATHERS - 1}.0));
+      vec3 root = uRoot[i], tip = uTip[i], lag = uLag[i], along = normalize(tip - root + 0.0001);
+      float a = r.x * 6.2832, size, heat; vec3 p = mix(root, tip, sqrt(r.y)), flow; vec2 shape = vec2(1.0);
+      p += vec3(cos(a), sin(a * 1.7), sin(a)) * 0.022 * uBig + lag * u * (0.75 + 0.5 * r.z);
+      if (kind < 0.5) {
+        p += (along * 0.16 * u + vec3(0.0, 0.05 * u + 0.17 * u * u, 0.0)) * uBig;
+        flow = normalize(along * (1.0 - 0.6 * u) + vec3(0.0, 0.35 + 0.8 * u, 0.0) + lag * 3.0);
+        size = (0.1 + 0.075 * r.w) * (1.0 - 0.45 * u); shape = vec2(0.72, 1.75); heat = 1.0 - 0.52 * u + (r.w - 0.5) * 0.25;
+      } else {                                            // embers, adrift
+        p += vec3(0.03 * sin(uT * 5.0 + r.z * 30.0), 0.04 + 0.3 * age * (0.5 + r.z), 0.03 * cos(uT * 4.0 + r.w * 30.0)) * uBig;
+        flow = vec3(0.0, 1.0, 0.0); size = 0.012 + 0.012 * r.w; heat = 1.05 - 0.7 * u;
+      }
+      vUv = position.xy * 2.0; vSeed = r.zw; vAge = u; vHeat = heat; vKind = kind < 0.5 ? 1.0 : 2.0; vShow = 1.0;
+      vec4 q = stand(p, position.xy * size * shape * uBig, flow, kind < 0.5 ? 0.85 : 0.0, (r.x - 0.5) * 0.6);
+      vHigh = p.y + viewMatrix[1][0] * q.x + viewMatrix[1][1] * q.y;
+      gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.0) + q);
+    }`;
+
+  let plumage = null;
+  // feathers: [bone, the bone after it] near the end of each
+  function plume(g, feathers) {
+    if (feathers.length !== FEATHERS) { console.warn("the Phoenix's tail feathers have changed"); return () => {}; }
+    plumage = plumage || Magic3D.swarm([[FIRE, 80], [ASH, 14]]);
+    const { uNoise } = Magic3D.shared(), five = () => ({ value: feathers.map(() => new THREE.Vector3()) });
+    const u = { uT: { value: 0 }, uBig: { value: 1 }, uRoot: five(), uTip: five(), uLag: five(), uNoise, uLift: lift };
+    const m = Magic3D.layer(g, plumage, PLUME_VERT, FLAME_FRAG, u, 6);
+    m.visible = true;
+    m.raycast = () => {};
+    const behind = feathers.map(() => new THREE.Vector3());          // where each tip was a moment ago
+    let before = -1;
+    return secs => {
+      const gap = secs - before, keep = Math.exp(-gap / 0.16);
+      before = secs;
+      u.uT.value = secs % 3600;
+      g.updateWorldMatrix(true, false);
+      u.uBig.value = g.matrixWorld.getMaxScaleOnAxis();
+      feathers.forEach(([from, to], i) => {
+        to.updateWorldMatrix(true, false);
+        const root = u.uRoot.value[i].setFromMatrixPosition(from.matrixWorld), tip = u.uTip.value[i].setFromMatrixPosition(to.matrixWorld);
+        tip.addScaledVector(s.subVectors(tip, root), 0.55);           // the feather runs on past its last bone
+        const was = behind[i];
+        if (gap > 0.5 || gap < 0 || was.distanceTo(tip) > 1.6) was.copy(tip);      // set down somewhere else, not flown there
+        else was.sub(tip).multiplyScalar(keep).add(tip);
+        u.uLag.value[i].subVectors(was, tip).multiplyScalar(1.5).clampLength(0, 0.7);
+      });
+    };
+  }
+  const s = new THREE.Vector3();
 
   // ---------- travelling, and the small sun ----------
 
@@ -359,5 +423,5 @@ const Pyre3D = (() => {
     show();
   }
 
-  return { clothe, build, ready, travel, at, arrive, gather, hurl, unmake, stop };
+  return { clothe, plume, build, ready, travel, at, arrive, gather, hurl, unmake, stop };
 })();

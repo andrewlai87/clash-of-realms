@@ -18,7 +18,7 @@
     if (!localStorage.getItem("cor-game-v1")) for (const c of "wb") for (const p of "pnbrqk") {
       const i = new Image();
       i.fetchPriority = "high";
-      i.src = `assets/portraits/${c}${p}-${/wb/.test(c + p) ? 3 : /bq|bk|bb|wq/.test(c + p) ? 2 : 1}.jpg`;
+      i.src = `assets/portraits/${c}${p}-${/wb/.test(c + p) ? 3 : /bq|bk|bb|wq|wn/.test(c + p) ? 2 : 1}.jpg`;
     }
   </script>
 </head>

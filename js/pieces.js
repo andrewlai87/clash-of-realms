@@ -18,7 +18,7 @@ const Pieces = (() => {
     bp: "Legionnaire (Pawn)", bn: "Wyvern (Knight)", bb: "Pyromancer (Bishop)", br: "Golem (Rook)", bq: "Nyx (Queen)", bk: "Vampire Lord (King)",
   };
   // ready-made pictures of the 3D figures (made by tools/portraits/make.js)
-  const portrait = (type, color) => `assets/portraits/${color}${type}-${/wb/.test(color + type) ? 3 : /bq|bk|bb|wq/.test(color + type) ? 2 : 1}.jpg`;
+  const portrait = (type, color) => `assets/portraits/${color}${type}-${/wb/.test(color + type) ? 3 : /bq|bk|bb|wq|wn/.test(color + type) ? 2 : 1}.jpg`;
 
   const FACTIONS = { w: "Ivory Order", b: "Obsidian Legion" };
 
