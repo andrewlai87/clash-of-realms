@@ -564,14 +564,14 @@
       <h2 id="welcome-title">Welcome, General!</h2>
       <p>It's chess, but the pieces come alive. Meet your armies:</p>${roll()}
       <p class="welcome-how"><b>To move:</b> tap a piece, then tap a glowing spot. Or drag from the piece to the spot.</p>
-      <div class="go-btns"><button class="btn" data-go="play">⚔ Play a game</button><button class="btn" data-go="learn">★ Learn a trick</button></div>
-      <p class="welcome-wait" role="status"></p></div>`;
+      <div class="welcome-go"><p class="welcome-wait" role="status">The armies are on their way…</p>
+      <div class="muster" aria-hidden="true"><i></i><b>0%</b></div>
+      <div class="go-btns" hidden><button class="btn" data-go="play">⚔ Play a game</button><button class="btn" data-go="learn">★ Learn a trick</button></div></div></div>`;
     document.body.classList.add("welcoming");
     document.body.appendChild(overlay);
-    const go = [...overlay.querySelectorAll("[data-go]")], wait = overlay.querySelector(".welcome-wait");
-    const ready = () => { for (const b of go) b.disabled = false; wait.textContent = ""; };
-    for (const b of go) {
-      b.disabled = true;
+    // the bar gives way to the buttons when everyone is here
+    const ready = () => { overlay.querySelector(".welcome-wait").textContent = "The armies are ready!"; overlay.querySelector(".go-btns").hidden = false; };
+    for (const b of overlay.querySelectorAll("[data-go]")) {
       b.addEventListener("click", () => {
         overlay.remove();
         document.body.classList.remove("welcoming");
@@ -580,7 +580,6 @@
       });
     }
     window.addEventListener("armies-ready", ready, { once: true });
-    return (done, total) => { wait.textContent = `The armies are on their way… ${done} of ${total}`; };
   }
 
   $("btn-new").addEventListener("click", openSetup);
@@ -689,17 +688,23 @@
   let newcomer = false;
   try { newcomer = !localStorage.getItem(KEPT) && !localStorage.getItem("cor-quests-v1"); } catch (e) {}
   recall();
-  const arriving = newcomer ? welcome() : null;
+  if (newcomer) welcome();
   $("toggle-battles").checked = state.battles;
   layout();
   faceFrom(state.mode === "ai" ? state.playerColor : "w");
   refreshStatus("Summoning the armies…");
   // pieces take their squares as they arrive; play starts when all are here
   setTimeout(Sound.prepare, 0);        // while the armies download
-  Pieces3D.load((done, total) => {
-    Board3D.syncTo(game);
-    if (done < total) refreshStatus(`Summoning the armies… ${done} of ${total}`);
-    if (arriving && done < total) arriving(done, total);
+  let shown = 0;
+  Pieces3D.load(() => Board3D.syncTo(game), share => {
+    const now = Math.floor(share * 100);
+    if (now === shown) return;
+    shown = now;
+    for (const bar of document.querySelectorAll(".muster")) {
+      bar.setAttribute("aria-valuenow", now);
+      bar.firstElementChild.style.transform = `scaleX(${share})`;
+      bar.lastElementChild.textContent = now + "%";
+    }
   }).then(ok => {
     if (!ok) console.warn("Some characters are unavailable — using built-in pieces.");
     assembled = true;

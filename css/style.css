@@ -265,6 +265,11 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 
 #status-msg { margin-top: 2px; font-size: 16px; line-height: 1.3; color: #ded4f0; }
 #turn-banner:empty + #status-msg { margin: 0; }
+/* how much of the armies has arrived */
+.muster { position: relative; height: 20px; margin: 8px auto 2px; width: 280px; max-width: 100%; border-radius: 10px; overflow: hidden; background: rgba(0, 0, 0, 0.45); box-shadow: inset 0 0 0 1px rgba(255, 213, 118, 0.45); }
+.muster i { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left; background: linear-gradient(#f0c65a, #b8841f); }
+.muster b { position: relative; display: block; font-size: 13px; line-height: 20px; text-align: center; color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+.ready .muster { display: none; }
 
 .btn-row { display: flex; gap: 10px; }
 
@@ -741,9 +746,12 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .whos figcaption strong { display: block; font-size: 17px; color: var(--parchment); }
 .modal .welcome-how { margin: 14px 0 6px; }
 .welcome-how b { color: #ffd576; }
+#welcome .go-btns[hidden] { display: none; }
 #welcome .btn { min-width: 220px; min-height: 58px; font-size: 19px; }
-#welcome .btn:disabled { opacity: 0.45; cursor: default; }
-.modal .welcome-wait { margin: 10px 0 0; min-height: 1.3em; color: #cfc3e4; }
+/* always in sight, however small the screen; the armies scroll behind it */
+#welcome .whos-sheet { padding-bottom: 0; }
+.welcome-go { position: sticky; bottom: 0; margin: 0 -26px; padding: 10px 26px 18px; background: #1b1428; box-shadow: 0 -10px 14px #1b1428; }
+.modal .welcome-go .welcome-wait { margin: 0 0 6px; color: #cfc3e4; }
 
 @media (max-width: 700px) {
   .pg-levels { grid-template-columns: repeat(3, 1fr); }

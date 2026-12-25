@@ -341,22 +341,35 @@ const Pieces3D = (() => {
   };
   // a changed model gets a new name, so that kept downloads are replaced
   const FILE = { wyvern: "wyvern-2", nyx: "nyx-2" };
+  // roughly how big each one is (MB, unpacked), so the progress bar moves at an even pace;
+  // the clips are all small
+  const SIZE = { castleguard: 1.01, props: 0.13, phoenix: 1.21, ganfaul: 0.76, treeman: 1.99, maria: 1.55, wings: 2.33, paladin: 1.10, wyvern: 4.84, shadowmage: 2.07, golem: 4.62, nyx: 0.84, vampire: 1.42 };
   const arrived = new Set();
   const ready = (type, color) => arrived.has(color + type);
 
-  // Calls onArrival(done, total) each time another kind of piece can be built.
+  // Calls onArrival(done, total) each time another kind of piece can be built, and
+  // onProgress(share) as the downloads come in, from 0 to 1.
   // Resolves when all have; false if any file never came (that piece is then
   // built from simple shapes).
-  function load(onArrival) {
+  function load(onArrival, onProgress) {
     const kinds = Object.entries(NEEDS);
     let allThere = !!THREE.GLTFLoader;
     if (!allThere) { for (const [kind] of kinds) arrived.add(kind); return Promise.resolve(false); }
     const loader = new THREE.GLTFLoader();
-    const fetchModel = (file, use, tries = 2) => new Promise((res, rej) => loader.load(DIR + (FILE[file] || file) + ".glb", res, undefined, rej)).then(use).catch(err => {
+    const weight = f => SIZE[f] || 0.1, share = {};
+    for (const f of [...kinds.flatMap(([, files]) => files).filter(f => f !== "clips"), ...Object.values(MX_ANIMS)]) share[f] = 0;
+    const whole = Object.keys(share).reduce((sum, f) => sum + weight(f), 0);
+    const got = (file, k) => {
+      share[file] = Math.max(share[file], k);          // a second try never takes the bar backwards
+      if (onProgress) onProgress(Object.keys(share).reduce((sum, f) => sum + weight(f) * share[f], 0) / whole);
+    };
+    // (the last tenth of each is for unpacking it)
+    const coming = file => e => got(file, Math.min(0.9, 0.9 * e.loaded / (weight(file) * 1e6)));
+    const fetchModel = (file, use, tries = 2) => new Promise((res, rej) => loader.load(DIR + (FILE[file] || file) + ".glb", res, coming(file), rej)).then(use).catch(err => {
       if (tries > 1) return fetchModel(file, use, tries - 1);
       console.warn("model load failed:", file, err);
       allThere = false;
-    });
+    }).then(() => got(file, 1));
     const special = {
       wyvern: g => { mountSrc = g; }, phoenix: g => { phxSrc = g; }, props: g => { armsSrc = g; }, shadowmage: g => { mageSrc = g; },
       ganfaul: g => { MX.ganfaul = g; plainShoulder(g); }, maria: g => { MX.maria = g; openGown(g); },
