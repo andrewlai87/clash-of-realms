@@ -2162,7 +2162,19 @@ const Pieces3D = (() => {
         for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - SERAPH_WAIST) < 0.001) gltf.waist.push([p.getX(i), p.getZ(i)]);
         dropTriangles(o.geometry, (a, b, c) => Math.min(p.getY(a), p.getY(b), p.getY(c)) < SERAPH_WAIST - 0.001);
       } else if (!/sword/i.test(o.name)) {
+        // her carved hair (these corners of the model) is a cap under the real hair, and
+        // her bangs: warmed to the same gold
+        const tint = new Float32Array(p.count * 3).fill(1);
+        for (let i = 0; i < p.count; i++) if (i >= 9200 || i < 21) {
+          tint.set([0.5, 0.42, 0.3], i * 3);
+          if (p.getY(i) > 1.71) p.setY(i, 1.71 + (p.getY(i) - 1.71) * 0.75);
+        }
+        o.geometry.setAttribute("color", new THREE.BufferAttribute(tint, 3));
+        o.material.vertexColors = true;
         dropTriangles(o.geometry, (a, b, c) => Math.min(p.getY(a), p.getY(b), p.getY(c)) < SERAPH_WAIST);
+      } else {
+        // (the sword is painted from the same material, and keeps its own colors)
+        o.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
       }
     });
   }
@@ -2264,9 +2276,19 @@ const Pieces3D = (() => {
     // Her sword stance twists her at the waist; in the air her wings square up to
     // her path, so both sides beat evenly.
     const twist = new THREE.Quaternion(), square = new THREE.Quaternion();
+    // long hair grows from her head and hangs down her back
+    let hair = null;
+    if (gown && head && spine) {
+      const ride = bone => {
+        const k = gown.skeleton.bones.indexOf(bone), sewn = new THREE.Matrix4().multiplyMatrices(gown.skeleton.boneInverses[k], gown.bindMatrix);
+        return m => { bone.updateWorldMatrix(true, false); m.multiplyMatrices(bone.matrixWorld, sewn); };
+      };
+      hair = Hair3D.seraph.follow(g, { head: ride(head), back: ride(spine), moving: () => g.userData.fly });
+    }
     g.userData.postAnimate = () => {
       for (const [bn, q] of legRest) bn.quaternion.copy(q);
       if (skirt) skirt();
+      if (hair) hair();
       if (!wings) return;
       const air = 1 - (g.userData.stand ?? 1);
       if (air < 0.001) { wings.quaternion.identity(); return; }
@@ -2372,7 +2394,7 @@ const Pieces3D = (() => {
       trim: new THREE.MeshStandardMaterial({ color: 0x6a5a9c, roughness: 0.35, metalness: 0.7 }),
       pin: m => { fig.updateWorldMatrix(true, false); m.copy(fig.matrixWorld); },
     });
-    const hair = Hair3D.grow(fig, { moving: () => g.userData.fly });
+    const hair = Hair3D.nyx.grow(fig, { moving: () => g.userData.fly });
     g.userData.postAnimate = () => { skirt(); hair(); };
     return g;
   }

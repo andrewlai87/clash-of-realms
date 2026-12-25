@@ -10,7 +10,8 @@ async function makePortraits(save, version = 1, size = 320) {
   // the same pose every time, and a clock that gives cloth time to settle
   const { random } = Math, { now } = performance;
   let clock = now.call(performance);
-  Math.random = () => 0.625;
+  let seed = 5;             // the same numbers every time, but not all alike: animations are told apart by them
+  Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   performance.now = () => (clock += 16);
   for (const color of "wb") for (const type of "pnbrqk") {
     const big = Board3D.portrait(type, color, size * 4, FRAMES[color + type]);      // drawn large, then shrunk, for smooth edges
