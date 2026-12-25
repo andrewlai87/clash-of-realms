@@ -67,8 +67,8 @@ const Magic3D = (() => {
   const parts = () => [VoidFire3D, HolyFire3D, Quake3D];
   return {
     RND, finish, shared, layer, swarm, warm,
-    build: scene => { for (const p of parts()) p.build(scene); },
-    ready: () => { for (const p of parts()) p.ready(); },        // again whenever the graphics setting changes
+    build: scene => { for (const p of parts()) p.build(scene); Battle3D.ready(); },
+    ready: () => { for (const p of parts()) p.ready(); Battle3D.ready(); },        // again whenever the graphics setting changes
     stop: () => { for (const p of parts()) p.stop(); },
   };
 })();

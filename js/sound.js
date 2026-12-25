@@ -280,6 +280,25 @@ const Sound = (() => {
       voice({ type: "sine", f0: 90, f1: 360, dur, vol: 0.12, attack: dur * 0.6, wobble: 12, rate: 17 });
       sweep({ dur, f0: 400, f1: 3600, q: 3, vol: 0.1, attack: dur * 0.8 });
     },
+    // the Treant: timbers groaning up, a trunk falling, roots tearing out of the ground
+    timberHeave() {
+      voice({ f0: 62, f1: 128, dur: 0.95, vol: 0.17, attack: 0.3, wobble: 26, rate: 19, cutoff: 1100 });
+      voice({ f0: 145, f1: 210, dur: 0.6, vol: 0.06, when: 0.3, attack: 0.15, wobble: 40, rate: 27, cutoff: 1700 });
+      crackle(0.9, 0.08, 0.08);
+      sweep({ dur: 0.95, f0: 500, f1: 1500, q: 0.7, vol: 0.09, attack: 0.5 });
+    },
+    treeSlam() {
+      sweep({ dur: 0.1, f0: 3600, f1: 800, q: 0.7, vol: 0.6, attack: 0.001 });
+      crackle(0.55, 0.01, 0.26);
+      sweep({ dur: 1, f0: 760, f1: 55, q: 0.5, vol: 0.65, attack: 0.003, type: "lowpass" });
+      tone(80, 0.9, "sine", 0.5, 0, 25);
+      sweep({ dur: 0.9, f0: 2600, f1: 900, q: 0.6, vol: 0.1, when: 0.12, attack: 0.1 });
+    },
+    rootsBurst() {
+      sweep({ dur: 0.9, f0: 120, f1: 420, f2: 90, q: 0.6, vol: 0.5, attack: 0.04, hold: 0.25, type: "lowpass" });
+      voice({ f0: 74, f1: 165, dur: 0.8, vol: 0.15, attack: 0.05, wobble: 34, rate: 24, cutoff: 1200 });
+      crackle(1.2, 0.02, 0.17);
+    },
     // the Golem: stone grinding on stone, a blow that splits the ground, and lava welling up
     golemHeave() {
       sweep({ dur: 0.95, f0: 70, f1: 230, q: 0.8, vol: 0.5, attack: 0.55, type: "lowpass" });

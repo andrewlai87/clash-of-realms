@@ -45,7 +45,7 @@ const Quake3D = (() => {
         life = 0.55 + 0.4 * r.x;
         vec3 v = out_ * (0.5 + 1.7 * k) + vec3(0.0, 1.9 + 2.4 * r.y, 0.0);
         p = home + out_ * 0.1 + v * age - vec3(0.0, 4.4 * age * age, 0.0);
-        flow = normalize(v - vec3(0.0, 8.8 * age, 0.0)); pull = 1.0; size = mix(0.03 + 0.035 * r.z, 0.014 + 0.03 * r.z * r.z, uHot) * (1.0 - 0.4 * uHot * age / life); warm = uHot;
+        flow = normalize(v - vec3(0.0, 8.8 * age, 0.0)); pull = 1.0; size = mix(0.02 + 0.03 * r.z, 0.014 + 0.03 * r.z * r.z, uHot) * (1.0 - 0.4 * uHot * age / life); warm = uHot;
       } else if (uHot > 0.5) {                            // embers, floating up for as long as it's open
         life = 1.1; float turn = uT / life + seed.x; age = fract(turn) * life; vec4 q = rnd(seed + floor(turn) * 0.31);
         float born = uT - age, w = q.x * 6.2832 + age * 2.0;
@@ -55,14 +55,14 @@ const Quake3D = (() => {
       } else {                                            // leaves, fluttering down
         life = 1.5 + 0.8 * r.x; float f = age * 3.0 + k * 20.0;
         p = home + out_ * (0.15 + 0.75 * seed.x * (1.0 - exp(-2.5 * age))) + vec3(sin(f) * 0.08, 0.5 + 0.9 * r.y * (1.0 - exp(-4.0 * age)) - 0.5 * age, cos(f * 0.8) * 0.08);
-        p.y = max(p.y, 0.03); size = 0.035 + 0.03 * r.z;
+        p.y = max(p.y, 0.03); size = 0.034 + 0.034 * r.z;
       }
       bool alive = age >= 0.0 && age <= life;
       float u = age / life; vUv = position.xy * 2.0; vSeed = r.xy; vAge = u; vKind = kind; vWarm = warm;
       vec4 eye = modelViewMatrix * vec4(p, 1.0);
       vec2 q = position.xy * size, f = normalize((viewMatrix * vec4(flow, 0.0)).xy + 0.0001);
       float spin = (r.x - 0.5) * 3.0 + (r.y - 0.5) * age * (kind > 1.5 ? 9.0 : 1.4), c = cos(spin), s = sin(spin);
-      if (kind > 1.5 && uHot < 0.5) q.x *= 0.25 + 0.4 * abs(sin(age * 6.0 + k * 9.0));
+      if (kind > 1.5 && uHot < 0.5) q *= vec2(0.3 + 0.65 * abs(sin(age * 6.0 + k * 9.0)), 1.35);
       if (pull > 0.5) { q *= uHot > 0.5 ? vec2(1.0, 1.5 + 0.35 * length(vec2(k, r.y - age * 2.0))) : vec2(0.4, 2.6); q = vec2(q.x * f.y + q.y * f.x, -q.x * f.x + q.y * f.y); } else q = mat2(c, s, -s, c) * q;
       vHigh = p.y + viewMatrix[1][0] * q.x + viewMatrix[1][1] * q.y;
       eye.xy += q;
@@ -78,16 +78,18 @@ const Quake3D = (() => {
       if (vKind < 0.5) {
         float n = texture2D(uNoise, vUv * 0.3 + vSeed + vec2(0.0, -vAge * 0.2)).r;
         float k = smoothstep(0.46, 0.9, d * 0.55 + n * 0.95 - vAge * 0.2) * min(1.0, vAge * 14.0) * pow(1.0 - vAge, 1.3) * smoothstep(0.0, 0.16, vHigh);
-        vec3 c = mix(vec3(0.34, 0.27, 0.19), vec3(0.075, 0.06, 0.055), uHot) * (0.35 + 0.45 * vUv.y + 1.3 * n);
+        vec3 c = mix(vec3(0.15, 0.108, 0.068), vec3(0.075, 0.06, 0.055), uHot) * (0.35 + 0.45 * vUv.y + 1.3 * n);
         gl_FragColor = vec4(c + glow(0.62 * vWarm * n * 1.6) * vWarm * 0.8, 1.0);
-        lit = veil = k * mix(0.7, 0.66, uHot);
+        lit = veil = k * mix(0.6, 0.66, uHot);
       } else if (vKind < 1.5) {
         float edge = smoothstep(0.0, 0.35, d) * mix(1.0, smoothstep(-1.1, 0.4, vUv.y), uHot);
-        gl_FragColor = vec4(mix(mix(vec3(0.36, 0.24, 0.13), vec3(0.62, 0.48, 0.3), vSeed.x) * (0.8 + 0.3 * vUv.x), glow(1.0 - 0.3 * vSeed.x - 0.5 * vAge + 0.2 * d), uHot), 1.0);
+        gl_FragColor = vec4(mix(mix(vec3(0.36, 0.24, 0.13), vec3(0.46, 0.33, 0.19), vSeed.x) * (0.8 + 0.3 * vUv.x), glow(1.0 - 0.3 * vSeed.x - 0.5 * vAge + 0.2 * d), uHot), 1.0);
         lit = veil = edge * (1.0 - smoothstep(0.75, 1.0, vAge));
       } else {
-        float leaf = smoothstep(0.0, 0.2, d) * (1.0 - smoothstep(0.7, 1.0, vAge));
-        gl_FragColor = vec4(mix(mix(vec3(0.1, 0.2, 0.03), vec3(0.34, 0.36, 0.07), vSeed.y), glow(1.1 - 0.6 * vAge), uHot), 1.0);
+        // a pointed leaf, folded a little along its midrib
+        float half_ = 0.62 * pow(max(1.0 - vUv.y * vUv.y, 0.0), 1.25) * (1.0 - 0.3 * vUv.y), mid = 1.0 - smoothstep(0.0, 0.09, abs(vUv.x));
+        float leaf = (1.0 - smoothstep(half_ - 0.12, half_, abs(vUv.x))) * (1.0 - smoothstep(0.7, 1.0, vAge)), fold = vUv.x > 0.0 ? 1.15 : 0.7;
+        gl_FragColor = vec4(mix(mix(vec3(0.035, 0.075, 0.012), vec3(0.2, 0.17, 0.03), vSeed.y * vSeed.y) * (fold + 0.5 * mid), glow(1.1 - 0.6 * vAge), uHot), 1.0);
         lit = mix(leaf, d * d * (1.0 - vAge * vAge) * 1.4, uHot); veil = mix(leaf, d * d * 0.4, uHot);
       }
       ${Magic3D.finish("1.0, 1.05, 1.1")}
@@ -115,13 +117,13 @@ const Quake3D = (() => {
       float big = smoothstep(0.1, 0.9, slab.b), wide = (0.006 + 0.05 * broken * broken) * (0.25 + 1.15 * big) * (0.45 + 1.1 * n), crack = (1.0 - smoothstep(wide * 0.45, wide, slab.r + (m - 0.5) * 0.02)) * smoothstep(0.45 - 0.4 * big, 0.7 - 0.4 * big, broken + 0.12);
       float rim = (1.0 - smoothstep(0.0, wide * 3.6, slab.r)) * smoothstep(0.02, 0.5, broken);
       // the pool, or the churned earth, under the prey
-      float shore = r + (n - 0.5) * 0.26 + (m - 0.5) * 0.1 + (slab.r - 0.06) * -0.5, pool = 1.0 - smoothstep(uPool - 0.05, uPool, shore);
+      float shore = r + (n - 0.5) * mix(0.55, 0.26, uHot) + (m - 0.5) * 0.1 + (slab.r - 0.06) * -0.5, pool = 1.0 - smoothstep(uPool - 0.05, uPool, shore);
       pool *= step(0.001, uPool);
       float flow = texture2D(uNoise, p * 0.9 + vec2(uT * 0.09, uT * 0.05)).r, skin = texture2D(uNoise, p * 1.9 - vec2(uT * 0.06, uT * 0.1) + flow * 0.5).r;
       float melt = 0.22 + 0.8 * smoothstep(0.32, 0.68, skin) - 0.3 * smoothstep(0.45, 0.7, flow);
       vec3 lava = glow(melt * (0.3 + 0.7 * uHeat)) * 0.75 + glow(0.8 * uHeat) * exp(-pow((shore - uPool + 0.03) / 0.04, 2.0)) * 0.5;
       vec3 hot = glow((0.3 + 0.38 * broken) * (0.3 + 0.7 * uHeat) + (m - 0.5) * 0.5 + 0.22 * (1.0 - smoothstep(0.0, wide * 0.5, slab.r)) * uHeat) * crack * 0.8 + glow(0.36 * uHeat) * rim * rim * 0.5;
-      vec3 soil = vec3(0.07, 0.045, 0.026) * (0.5 + 1.5 * m) * (0.7 + 0.6 * n);
+      float clod = texture2D(uNoise, p * 4.6).r; vec3 soil = vec3(0.05, 0.031, 0.017) * (0.15 + 2.6 * smoothstep(0.35, 0.75, m * 0.5 + clod * 0.5)) * (0.6 + 0.8 * n);
       vec3 cold = soil * 0.25 * max(crack, rim * 0.6);
       float dark = max(crack * 0.95, rim * mix(0.5, 0.72, uHot)); dark = max(dark, broken * (0.25 + 0.75 * slab.g) * (0.5 + n) * mix(0.42, 0.8, uHot));
       gl_FragColor = vec4(mix(mix(cold, hot, uHot), mix(soil, lava, uHot), pool), 1.0);

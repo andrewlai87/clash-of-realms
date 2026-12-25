@@ -1026,24 +1026,42 @@ const Battle3D = (() => {
   const SPELL_FN = { lightning: lightningSpell, storm: stormSpell, void: voidSpell, fireball: fireballSpell, blade: bladeSpell };
 
   // ---- the treant's attack: roots burst from the earth and drag its prey under ----
-  const BARK = new THREE.MeshStandardMaterial({ color: 0x8d7c66, roughness: 0.95 });
+  // old bark: long, crooked ridges running the length of the root
+  const BARK = (() => {
+    const W = 256, H = 64, px = new Uint8Array(W * H * 4), wave = (a, b) => Math.sin(a + 1.7 * Math.sin(b)) * 0.5 + 0.5;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const u = i / W * Math.PI * 2, v = j / H * Math.PI * 2, o = (j * W + i) * 4;
+      const ridge = Math.pow(1 - Math.abs(Math.sin(v * 4 + 0.9 * Math.sin(u * 3 + v) + 0.5 * Math.sin(u * 7 + v * 2))), 1.6);
+      const fine = wave(v * 13 + 1.4 * Math.sin(u * 5), u * 9 + v * 3), knot = wave(u * 6 + v, v * 2 + u * 2);
+      const k = 0.2 + 0.75 * (1 - ridge) * (0.55 + 0.45 * fine) * (0.7 + 0.3 * knot);
+      px[o] = 150 * k; px[o + 1] = 112 * k; px[o + 2] = 78 * k; px[o + 3] = 255;
+    }
+    const t = new THREE.DataTexture(px, W, H, THREE.RGBAFormat);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(2, 1);
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = t.needsUpdate = true;
+    return new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 0.02, roughness: 1 });
+  })();
 
   // a tapering root that coils up and inward around a piece
-  function makeRoot(center, h, a0, turns, r0) {
-    const pts = [];
+  function makeRoot(center, h, a0, turns, r0, thick = 0.085) {
+    const pts = [], crook = () => (Math.random() - 0.5) * 0.09;
     for (let i = 0; i <= 9; i++) {
       const u = i / 9, a = a0 + u * turns * Math.PI * 2;
       const r = r0 * (1 - u * 0.62) + Math.sin(u * 9 + a0) * 0.02;
-      pts.push(new THREE.Vector3(center.x + Math.cos(a) * r, -0.12 + Math.pow(u, 0.8) * (h + 0.12), center.z + Math.sin(a) * r));
+      pts.push(new THREE.Vector3(center.x + Math.cos(a) * r + crook(), -0.12 + Math.pow(u, 0.8) * (h + 0.12) + crook() * u, center.z + Math.sin(a) * r + crook()));
     }
-    const curve = new THREE.CatmullRomCurve3(pts), SEG = 40, RAD = 7;
-    const geo = new THREE.TubeGeometry(curve, SEG, 0.075, RAD, false);
+    const curve = new THREE.CatmullRomCurve3(pts), SEG = 52, RAD = 9;
+    const geo = new THREE.TubeGeometry(curve, SEG, thick, RAD, false);
     const pos = geo.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3();
     for (let i = 0; i <= SEG; i++) {
       curve.getPointAt(i / SEG, c);
-      const k = 1 - 0.85 * (i / SEG);                      // thick at the ground, a whip at the tip
+      const u = i / SEG, taper = 1 - 0.88 * Math.pow(u, 0.8);        // thick at the ground, a whip at the tip
       for (let j = 0; j <= RAD; j++) {
-        const n = i * (RAD + 1) + j;
+        // ridged and knotted like old wood
+        const n = i * (RAD + 1) + j, a = j / RAD * Math.PI * 2;
+        const k = taper * (1 + 0.2 * Math.sin(a * 3 + u * 14 + a0) + 0.13 * Math.sin(u * 47 + a0 * 5) * Math.sin(a * 2 + a0) + 0.1 * Math.sin(u * 23 + a0 * 3));
         v.fromBufferAttribute(pos, n).sub(c).multiplyScalar(k).add(c);
         pos.setXYZ(n, v.x, v.y, v.z);
       }
@@ -1056,93 +1074,89 @@ const Battle3D = (() => {
     return m;
   }
 
+  // The Treant heaves both limbs overhead, swollen into great boughs, and brings them down
+  // on its prey; then roots burst from the broken ground, coil shut, and drag it under.
+  async function branchSlam(atk, def, dir) {
+    const p = atk.userData.pose, D = def.position.clone(), home = atk.position.clone(), roots = [];
+    try {
+      // 1. up go the boughs
+      Sound.timberHeave();
+      p.armAngle = 0.5;
+      await Promise.all([
+        tw(p, { armLift: 1, armAngle: 3.35, armGrow: 1, bend: 0.3 }, { duration: 820, easing: "inOut" }),
+        tw(atk.position, { x: home.x - dir.x * 0.1, z: home.z - dir.z * 0.1, y: 0.05 }, { duration: 820, easing: "inOut" }),
+      ]);
+      await pause(150);
+
+      // 2. and down, driving the prey into the board
+      Sound.swoosh(true);
+      await Promise.all([
+        tw(p, { armAngle: 1.12, bend: -0.5 }, { duration: 180, easing: "in" }),
+        tw(atk.position, { x: home.x + dir.x * 0.2, z: home.z + dir.z * 0.2, y: 0 }, { duration: 180, easing: "in" }),
+      ]);
+      Sound.treeSlam();
+      Board3D.shake(0.42);
+      if (!skipped) Quake3D.strike({ from: D, at: D, hot: false });
+      flashHit(def, 0x1c1006);
+      clip(def, "Hit_A");
+      const sy = def.scale.y, sq = { k: 1 }, press = () => { def.scale.y = sy * sq.k; };
+      await tw(sq, { k: 0.72 }, { duration: 80, easing: "out", onUpdate: press });
+      tw(sq, { k: 1 }, { duration: 420, easing: "outBack", onUpdate: press });
+      await pause(210);
+
+      // 3. the roots
+      Sound.rootsBurst();
+      Board3D.shake(0.24);
+      if (!skipped) {
+        Quake3D.open();
+        const h = (def.userData.height || 1) + (def.userData.lift || 0) * 0.6, broad = def.userData.heavy || def.userData.flyer ? 0.54 : 0.42;
+        for (let i = 0; i < 16; i++) {                                        // seven great ones, and a tangle of small
+          const big = i < 7, r = makeRoot(D, h * (big ? 0.6 + (i % 3) * 0.17 : 0.25 + Math.random() * 0.6), i * (big ? Math.PI * 2 / 7 : 2.4) + Math.random() * 0.4,
+            (i % 2 ? 1 : -1) * (0.6 + Math.random() * (big ? 0.4 : 0.8)), broad * (big ? 1 : 0.85 + Math.random() * 0.35), big ? 0.085 + Math.random() * 0.03 : 0.028 + Math.random() * 0.02);
+          Board3D.scene.add(r);
+          roots.push(r);
+        }
+      }
+      def.userData.ending = () => rootDeath(def, roots);
+      const grow = { k: 0 };
+      Promise.all([
+        tw(p, { armLift: 0, armGrow: 0, bend: 0 }, { duration: 760, easing: "inOut" }),
+        tw(atk.position, { x: home.x, z: home.z }, { duration: 760, easing: "inOut" }),
+      ]);
+      await tw(grow, { k: 1 }, {
+        duration: 560, easing: "out",
+        onUpdate: () => { for (const r of roots) r.geometry.setDrawRange(0, Math.floor(grow.k * r.userData.full / 3) * 3); },
+      });
+    } finally {
+      if (skipped) {
+        Quake3D.stop();
+        Object.assign(p, { armLift: 0, armGrow: 0, bend: 0 });
+        for (const r of roots) { Board3D.scene.remove(r); r.geometry.dispose(); }
+        def.userData.ending = null;
+      }
+    }
+  }
+
   // held fast by roots, the piece is drawn down into the earth
-  async function rootDeath(def) {
-    const { roots, cracks } = def.userData.entangled;
-    const drop = (def.userData.height || 1) + (def.userData.lift || 0) + 0.35;
+  async function rootDeath(def, roots) {
+    const drop = (def.userData.height || 1) + (def.userData.lift || 0) + 0.35, y0 = def.position.y, s = { t: 0 };
     Sound.death();
-    const y0 = def.position.y, s = { k: 0 };
-    let puffAt = 0;
-    await tw(s, { k: 1 }, {
-      duration: 900, easing: "in",
+    await tw(s, { t: 1 }, {
+      duration: 950, easing: "linear",
       onUpdate: () => {
-        def.position.y = y0 - drop * s.k;
-        def.rotation.z = Math.sin(s.k * 26) * 0.05 * (1 - s.k);           // struggling
-        for (const r of roots) r.position.y = -drop * s.k;
-        if (!skipped && s.k - puffAt > 0.12) { puffAt = s.k; Board3D.spawnBurst(new THREE.Vector3(def.position.x, 0.08, def.position.z), 0xbea573, 6, 1.8); }
+        // two heaves: a wrench, then all the way
+        const k = s.t < 0.3 ? 0.1 * Math.sin(s.t / 0.3 * Math.PI / 2) : 0.1 + 0.9 * Math.pow((s.t - 0.3) / 0.7, 1.8);
+        def.position.y = y0 - drop * k;
+        def.rotation.z = Math.sin(s.t * 24) * 0.06 * (1 - s.t);           // struggling
+        for (const r of roots) r.position.y = -drop * k;
+        if (!skipped) Board3D.shake(0.03);
       },
     });
     def.visible = false;
     Sound.thud();
-    Board3D.dustRing(new THREE.Vector3(def.position.x, 0, def.position.z));
-    Board3D.spawnBurst(new THREE.Vector3(def.position.x, 0.2, def.position.z), 0x7fbf5a, 16, 2.6);
     for (const r of roots) { Board3D.scene.remove(r); r.geometry.dispose(); }
-    // the earth closes over
-    const f = { o: 0.9 };
-    Tween.to(f, { o: 0 }, { duration: 1400, onUpdate: () => { for (const c of cracks) c.material.opacity = f.o; } })
-      .then(() => { for (const c of cracks) { discard(c); c.geometry.dispose(); } });
-    await pause(250);
-  }
-
-  // the treant heaves both limbs overhead, swollen into great boughs, and brings them down
-  async function branchSlam(atk, def, dir) {
-    const u = atk.userData.pose, D = def.position.clone();
-    Sound.creak();
-    await Promise.all([
-      tw(u, { armLift: 1, armAngle: 3.3, armGrow: 1 }, { duration: 620, easing: "out" }),
-      tw(atk.rotation, { x: 0.24 }, { duration: 620, easing: "out" }),
-      tw(atk.position, { y: 0.06 }, { duration: 620, easing: "out" }),
-    ]);
-    await pause(200);
-    Sound.swoosh(true);
-    const home = atk.position.clone();
-    await Promise.all([
-      tw(u, { armAngle: 1.2 }, { duration: 150, easing: "in" }),
-      tw(atk.rotation, { x: -0.42 }, { duration: 150, easing: "in" }),
-      tw(atk.position, { x: home.x + dir.x * 0.3, z: home.z + dir.z * 0.3, y: 0 }, { duration: 150, easing: "in" }),
-    ]);
-    Sound.woodCrack();
-    Board3D.shake(0.3);
-    Board3D.dustRing(D);
-    flashHit(def);
-    clip(def, "Hit_A");
-    Board3D.spawnBurst(hitPoint(def), 0x8d6a45, 24, 3.6);                 // splinters
-    Board3D.spawnBurst(hitPoint(def).setY(0.9), 0x7fbf5a, 18, 2.8);       // leaves shaken loose
-    if (!skipped) {
-      // the board cracks under the blow, and a shockwave rolls out
-      const marks = [];
-      for (let i = 0; i < 7; i++) {
-        const a = i / 7 * Math.PI * 2 + Math.random() * 0.5, len = 0.32 + Math.random() * 0.3;
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.045, len),
-          new THREE.MeshBasicMaterial({ color: 0x120c08, transparent: true, opacity: 0.85, depthWrite: false }));
-        m.position.set(D.x + Math.sin(a) * (0.12 + len / 2), 0.013, D.z + Math.cos(a) * (0.12 + len / 2));
-        m.rotation.x = -Math.PI / 2;
-        m.rotation.z = a + Math.PI;
-        Board3D.scene.add(m);
-        marks.push(m);
-      }
-      const f = { o: 0.85 };
-      Tween.wait(1100).then(() => Tween.to(f, { o: 0 }, { duration: 1500, onUpdate: () => { for (const m of marks) m.material.opacity = f.o; } }))
-        .then(() => { for (const m of marks) { discard(m); m.geometry.dispose(); } });
-      const wave = glowMesh(new THREE.RingGeometry(0.3, 0.42, 40), 0xd9c9a0, 1.2, 0.7);
-      wave.rotation.x = -Math.PI / 2;
-      wave.position.set(D.x, 0.05, D.z);
-      Board3D.scene.add(wave);
-      const w = { k: 1 };
-      Tween.to(w, { k: 4.5 }, { duration: 480, easing: "out", onUpdate: v => { wave.scale.set(w.k, w.k, 1); wave.material.opacity = 0.7 * (1 - v); } })
-        .then(() => { discard(wave); wave.geometry.dispose(); });
-      // the blow drives the victim down for a moment
-      const sq = { k: 1 };
-      const sy = def.scale.y;
-      Tween.to(sq, { k: 0.78 }, { duration: 80, onUpdate: () => { def.scale.y = sy * sq.k; } })
-        .then(() => Tween.to(sq, { k: 1 }, { duration: 260, easing: "outBack", onUpdate: () => { def.scale.y = sy * sq.k; } }));
-    }
+    if (!skipped) Quake3D.close();                                          // the earth closes over
     await pause(380);
-    await Promise.all([
-      tw(u, { armLift: 0, armGrow: 0 }, { duration: 420, easing: "inOut" }),
-      tw(atk.rotation, { x: 0 }, { duration: 420, easing: "out" }),
-      tw(atk.position, { x: home.x, z: home.z }, { duration: 420, easing: "out" }),
-    ]);
   }
 
   // The Golem's lava flares, both fists go up, and they come down on the ground itself: it
@@ -1247,7 +1261,6 @@ const Battle3D = (() => {
 
   async function death(def) {
     if (def.userData.ending) return def.userData.ending();
-    if (def.userData.entangled) return rootDeath(def);
     if (def.userData.ashDeath) return ashDeath(def);
     Sound.death();
     if (def.userData.skinned && def.userData.actions.Death_A) {
@@ -1411,5 +1424,15 @@ const Battle3D = (() => {
     await camRestore(skipped ? 0 : 650);
   }
 
-  return { play, skip, makeRoot };
+  // Prepared ahead of the first fight, along with the great attacks (magic3d.js).
+  function ready() {
+    const r = makeRoot(new THREE.Vector3(0, -3, 0), 0.5, 0, 1, 0.3);
+    r.geometry.setDrawRange(0, Infinity);
+    r.frustumCulled = false;
+    Board3D.scene.add(r);
+    let frames = 0;
+    Board3D.addEffect(() => { if (++frames < 4) return true; Board3D.scene.remove(r); r.geometry.dispose(); return false; });
+  }
+
+  return { ready, play, skip, makeRoot };          // (the quests use the roots too)
 })();

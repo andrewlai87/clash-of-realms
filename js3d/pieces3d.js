@@ -2652,7 +2652,15 @@ const Pieces3D = (() => {
     const waist = bone(/Waist_\d+$|^spine|^Spine|^waist/);
     if (color === "w") g.userData.slam = true;
     const armRest = limbs.map(l => l.arm && l.arm.scale.clone());
+    // the idle leaves a bone alone while its value isn't changing, so a bend added on top
+    // would pile up frame after frame: start each frame from the bone as the idle left it
+    const held = [waist, ...limbs.map(l => l.arm)].filter(Boolean).map(b => ({ b, idle: b.quaternion.clone(), left: new THREE.Quaternion(9, 9, 9, 9) }));
     g.userData.postAnimate = () => {
+      for (const h of held) { if (h.b.quaternion.equals(h.left)) h.b.quaternion.copy(h.idle); else h.idle.copy(h.b.quaternion); }
+      moveLimbs();
+      for (const h of held) h.left.copy(h.b.quaternion);
+    };
+    const moveLimbs = () => {
       limbs.forEach((l, i) => { if (l.arm) l.arm.scale.copy(armRest[i]).multiplyScalar(1 + pose.armGrow * 0.75); });
       if (walk.amp < 0.001 && pose.armLift < 0.001 && Math.abs(pose.bend) < 0.001) return;
       side.set(1, 0, 0).applyQuaternion(g.quaternion);
