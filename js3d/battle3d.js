@@ -126,29 +126,6 @@ const Battle3D = (() => {
     .add(new THREE.Vector3(0, (atk.userData.height || 1.2) * 0.8, 0))
     .addScaledVector(dir, 0.3);
 
-  // casting gesture; resolves when the caster has finished it
-  function castPose(atk) {
-    if ("castAmt" in atk.userData) {
-      // pose-only caster: its arms are raised in code
-      return (async () => {
-        await tw(atk.userData, { castAmt: 1 }, { duration: 320, easing: "out" });
-        await pause(650);
-        await tw(atk.userData, { castAmt: 0 }, { duration: 380, easing: "inOut" });
-      })();
-    }
-    if (atk.userData.skinned) return clip(atk, "Spellcast_Shoot");
-    const armR = atk.userData.parts && atk.userData.parts.armR;
-    return (async () => {
-      await Promise.all([
-        tw(atk.rotation, { x: 0.14 }, { duration: 300, easing: "out" }),
-        armR ? tw(armR.rotation, { x: 2.9 }, { duration: 300, easing: "out" }) : null,
-      ].filter(Boolean));
-      await pause(500);
-      tw(atk.rotation, { x: 0 }, { duration: 250, easing: "out" });
-      if (armR) tw(armR.rotation, { x: atk.userData.restArmR || 0 }, { duration: 250, easing: "out" });
-    })();
-  }
-
   // The Archmage's lightning. He raises his crook and light streams into it, while his
   // four crystals fly out to stand round his prey; then lightning leaps from the crook to
   // the crystals, and from them all at once inward. The magic itself is in starlight3d.js.
