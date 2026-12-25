@@ -36,9 +36,29 @@
   const capturedW = document.getElementById("captured-w");
   const capturedB = document.getElementById("captured-b");
 
+  // Giving orders by dragging. A drag ends in the same place as two taps would.
+  const orders = {
+    canGo: sq => mayCommand() && state.legal.some(m => m.from === sq),
+    // Take hold of a piece. Returns the squares it may go to, as [{ to, take }], or
+    // null if there's nothing of his to command there.
+    lift(sq) {
+      if (!mayCommand() || (game.board[sq] || " ")[0] !== game.turn) return null;
+      if (state.selected !== sq) { state.selected = null; onSquareClick(sq); }
+      if (state.selected !== sq) return [];              // it can't move, and he has been told why
+      return state.legal.filter(m => m.from === sq).map(m => ({ to: m.to, take: !!game.board[m.to] || m.flags === "ep" }));
+    },
+    // Let go over `to`. Back where it began, the piece stays picked, as after a tap; over nothing, it's put down.
+    drop(from, to) {
+      if (state.selected !== from || to === from) return;           // (or the position changed under his finger)
+      if (to != null) return onSquareClick(to);
+      state.selected = null;
+      refreshMarkers();
+    },
+  };
+
   Board3D.init(document.getElementById("board3d"), onSquareClick, sq =>
-    (game.board[sq] || " ")[0] === game.turn || state.selected != null && state.legal.some(m => m.from === state.selected && m.to === sq));
-  FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, () => {
+    (game.board[sq] || " ")[0] === game.turn || state.selected != null && state.legal.some(m => m.from === state.selected && m.to === sq), orders);
+  FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, orders, () => {
     if (FlatBoard.on) Battle3D.skip();       // switching to the flat view ends a fight in progress
     Board3D.setCovered(FlatBoard.on);
     layout();
@@ -128,10 +148,14 @@
 
   let refused = false;             // the words on show say why a piece can't move
 
+  // is it his turn, with nothing else going on?
+  function mayCommand() {
+    if (!assembled || state.busy || state.over) return false;
+    return quest.on ? !quest.locked && game.turn === quest.color : state.mode !== "ai" || game.turn === state.playerColor;
+  }
+
   function onSquareClick(i) {
-    if (!assembled || state.busy || state.over) return;
-    if (quest.on) { if (quest.locked || game.turn !== quest.color) return; }
-    else if (state.mode === "ai" && game.turn !== state.playerColor) return;
+    if (!mayCommand()) return;
     const p = game.board[i];
     if (state.selected != null) {
       const candidates = state.legal.filter(m => m.from === state.selected && m.to === i);
@@ -539,7 +563,7 @@
     overlay.innerHTML = `<div class="modal sheet whos-sheet" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
       <h2 id="welcome-title">Welcome, General!</h2>
       <p>It's chess, but the pieces come alive. Meet your armies:</p>${roll()}
-      <p class="welcome-how"><b>To move:</b> tap a piece, then tap a glowing spot.</p>
+      <p class="welcome-how"><b>To move:</b> tap a piece, then tap a glowing spot. Or drag from the piece to the spot.</p>
       <div class="go-btns"><button class="btn" data-go="play">⚔ Play a game</button><button class="btn" data-go="learn">★ Learn a trick</button></div>
       <p class="welcome-wait" role="status"></p></div>`;
     document.body.classList.add("welcoming");

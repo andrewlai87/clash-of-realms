@@ -24,7 +24,7 @@ const Board3D = (() => {
   const effects = [];       // frame-updated particles: {update(dt,t) -> alive}
   const flames = [];
   const animExtra = new Set();   // detached groups (e.g. battle victims) still animating
-  let onSquareClick = null, isUseful = null;
+  let onSquareClick = null, isUseful = null, orders = null;
 
   function tickPiece(p, now, mixerDt) {
     if (p.userData.animate) p.userData.animate(now);
@@ -45,8 +45,10 @@ const Board3D = (() => {
   // ---------- init ----------
 
   // `useful`: would a tap on this square do anything right now?
-  function init(containerEl, clickHandler, useful) {
+  // `commands`: { canGo(sq), lift(sq), drop(from, to) }, for giving orders by dragging (see app3d.js)
+  function init(containerEl, clickHandler, useful, commands) {
     isUseful = useful;
+    orders = commands;
     container = containerEl;
     onSquareClick = clickHandler;
 
@@ -68,10 +70,11 @@ const Board3D = (() => {
     piecesGroup = new THREE.Group();
     markerGroup = new THREE.Group();
     statusGroup = new THREE.Group();
-    scene.add(piecesGroup, markerGroup, statusGroup);
+    buildAim();
+    scene.add(piecesGroup, markerGroup, statusGroup, aimGroup);
 
     camera.layers.enable(1);     // see Gfx3D: things on layer 1 are drawn but cast no ambient shadow
-    Gfx3D.init(renderer, scene, camera, { hideInDepth: [markerGroup, statusGroup] });
+    Gfx3D.init(renderer, scene, camera, { hideInDepth: [markerGroup, statusGroup, aimGroup] });
     buildLights();
     Tune3D.init(applyQuality);
     applyQuality();
@@ -410,7 +413,7 @@ const Board3D = (() => {
     scene.add(l1, l2);
   }
 
-  // ---------- input: orbit + click ----------
+  // ---------- input: orbit, tap, and drag to command ----------
 
   function bindInput() {
     const el = renderer.domElement;
@@ -420,6 +423,7 @@ const Board3D = (() => {
     const ptrs = new Map();
     let tapStart = null;        // where the (single) pointer went down, for tap-vs-drag
     let dragging = false;
+    let orderly = false;        // the right mouse button only ever turns the camera
     let pinch = null;           // { dist, radius } captured when a 2nd finger lands
 
     el.addEventListener("pointerdown", e => {
@@ -428,8 +432,10 @@ const Board3D = (() => {
       if (ptrs.size === 1) {
         tapStart = { x: e.clientX, y: e.clientY };
         dragging = false;
+        orderly = e.button === 0;
       } else if (ptrs.size === 2) {
-        tapStart = null;        // two fingers is never a tap
+        tapStart = null;        // two fingers is never a tap, nor an order
+        endAim(false);
         const [a, b] = [...ptrs.values()];
         pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), radius: orbit.radius };
       } else {
@@ -451,8 +457,12 @@ const Board3D = (() => {
       }
       if (ptrs.size !== 1) return;
       if (tapStart && !dragging &&
-          Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 7) dragging = true;
-      if (dragging && !cinematic) {
+          Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 7) {
+        dragging = true;
+        if (orderly && !cinematic) startAim(tapStart.x, tapStart.y);
+      }
+      if (aim) aimAt(e.clientX, e.clientY);
+      else if (dragging && !cinematic) {
         orbit.theta -= dx * 0.0055;
         orbit.phi = Math.max(0.28, Math.min(1.28, orbit.phi - dy * 0.0045));
       }
@@ -460,6 +470,10 @@ const Board3D = (() => {
 
     const release = e => {
       const wasTap = ptrs.size === 1 && tapStart && !dragging && e.type === "pointerup";
+      if (aim && ptrs.has(e.pointerId)) {
+        if (e.type === "pointerup") aimAt(e.clientX, e.clientY);
+        endAim(e.type === "pointerup");
+      }
       ptrs.delete(e.pointerId);
       if (ptrs.size < 2) pinch = null;
       if (wasTap) {
@@ -485,10 +499,21 @@ const Board3D = (() => {
   const pointer = new THREE.Vector2();
 
   function pick(e) {
+    const sq = squareUnder(e.clientX, e.clientY);
+    if (sq != null) onSquareClick(sq);
+  }
+
+  // the line of sight through a point on the screen
+  function lookThrough(x, y) {
     const rect = renderer.domElement.getBoundingClientRect();
-    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    pointer.x = ((x - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((y - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
+    return raycaster.ray;
+  }
+
+  function squareUnder(x, y) {
+    lookThrough(x, y);
     const hits = raycaster.intersectObjects([...tiles, ...piecesGroup.children], true);
     let sq = null;
     for (const h of hits) {
@@ -498,7 +523,13 @@ const Board3D = (() => {
     }
     // fingers are blunt: a tap that would do nothing goes to a figure it just missed
     if (sq == null || !isUseful(sq)) sq = nearMiss(raycaster.ray) ?? sq;
-    if (sq != null) onSquareClick(sq);
+    return sq;
+  }
+
+  // how far a line of sight passes from the figure on `sq`
+  function missedBy(ray, sq) {
+    const foot = new THREE.Vector3(worldX(sq), 0.1, worldZ(sq));
+    return Math.sqrt(Math.max(0, ray.distanceSqToSegment(foot, foot.clone().setY(1))));       // a dead-on hit can come out a hair below zero
   }
 
   function nearMiss(ray) {
@@ -506,11 +537,139 @@ const Board3D = (() => {
     for (let i = 0; i < 64; i++) {
       const g = pieces[i];
       if (!g || !isUseful(i)) continue;
-      const foot = new THREE.Vector3(worldX(i), 0.1, worldZ(i)), head = foot.clone().setY(1);
-      const d = Math.sqrt(ray.distanceSqToSegment(foot, head));
+      const d = missedBy(ray, i);
       if (d < least) { least = d; best = i; }
     }
     return best;
+  }
+
+  // ---------- drag to command ----------
+  // Dragging from one of his own pieces gives it an order. The figure stays where
+  // it is, so he can see the board, and a trail of light runs to his finger. When
+  // he lets go it makes its own way there: walking, flying or fighting as always.
+
+  let aimGroup, trail, trailMat, spot, spotRing;
+  let aim = null;                 // { from, targets, x, y, slip, to, end, goal }
+
+  const AIM = { none: 0xf0c85a, move: 0x4fe08a, take: 0xff5a42 };
+  const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.08);
+
+  function paint(w, h, shade) {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const x = c.getContext("2d"), img = x.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      img.data.fill(255, i * 4, i * 4 + 3);
+      img.data[i * 4 + 3] = 255 * shade((i % w + 0.5) / w, (Math.floor(i / w) + 0.5) / h);
+    }
+    x.putImageData(img, 0, 0);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function buildAim() {
+    aimGroup = new THREE.Group();
+    aimGroup.visible = false;
+    // the trail: a bright thread in a soft haze, with pulses running along it
+    const flow = paint(64, 32, (u, v) => {
+      const off = Math.abs(v - 0.5) * 2, pulse = Math.pow(0.5 + 0.5 * Math.cos((u - 0.5) * 2 * Math.PI), 2);
+      return Math.min(1, Math.exp(-off * off * 26) + Math.exp(-off * off * 4) * (0.22 + 0.6 * pulse) * (1 - off));
+    });
+    flow.wrapS = THREE.RepeatWrapping;
+    trailMat = new THREE.MeshBasicMaterial({ map: flow, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const strip = new THREE.PlaneGeometry(1, 0.6);
+    strip.translate(0.5, 0, 0);
+    strip.rotateX(-Math.PI / 2);
+    trail = new THREE.Mesh(strip, trailMat);
+    const pool = paint(64, 64, (u, v) => { const r = Math.hypot(u - 0.5, v - 0.5) * 2; return r > 1 ? 0 : 0.75 * (1 - r * r) + 0.12; });
+    spot = flatMesh(new THREE.PlaneGeometry(0.98, 0.98), AIM.move, 1, 0.088, 0, 0);
+    spot.material.map = pool;
+    spotRing = flatMesh(new THREE.RingGeometry(0.42, 0.485, 40), AIM.move, 1, 0.09, 0, 0);
+    aimGroup.add(trail, spot, spotRing);
+  }
+
+  // The piece he takes hold of. The big ones stand in front of their pawns, so if
+  // the one in front can't move and one just behind it can, that's the one he means.
+  function heldAt(x, y) {
+    const sq = squareUnder(x, y);
+    if (sq == null || orders.canGo(sq) || !pieces[sq]) return sq;
+    const color = pieces[sq].userData.color, ray = lookThrough(x, y);
+    let best = sq, least = 0.28;
+    for (let i = 0; i < 64; i++) {
+      if (!pieces[i] || pieces[i].userData.color !== color || !orders.canGo(i)) continue;
+      const d = missedBy(ray, i);
+      if (d < least) { least = d; best = i; }
+    }
+    return best;
+  }
+
+  // x, y: where on the screen the drag began
+  function startAim(x, y) {
+    const from = heldAt(x, y), targets = from == null ? null : orders.lift(from);
+    if (!targets) return;
+    const at = lookThrough(x, y).intersectPlane(floor, new THREE.Vector3());
+    aim = {
+      from, targets, x, y, to: from,
+      // he takes hold of the figure, not the square it's on: that slip fades out as he moves away
+      slip: at ? { x: at.x - worldX(from), z: at.z - worldZ(from) } : { x: 0, z: 0 },
+      end: new THREE.Vector3(worldX(from), 0, worldZ(from)), goal: null,
+    };
+    const mine = aim;
+    effects.push((dt, now) => {
+      if (aim !== mine) return false;
+      showAim(dt, now);
+      return true;
+    });
+  }
+
+  // Which square does he mean? The nearest one this piece may go to, unless he's still close to home.
+  function aimAt(x, y) {
+    const ray = lookThrough(x, y), at = ray.intersectPlane(floor, new THREE.Vector3());
+    const held = Math.max(0, 1 - Math.hypot(x - aim.x, y - aim.y) / 45);
+    if (at) { at.x -= aim.slip.x * held; at.z -= aim.slip.z * held; }
+    const ground = sq => (at ? Math.hypot(at.x - worldX(sq), at.z - worldZ(sq)) : Infinity);
+    const home = ground(aim.from);
+    let to = null, take = false, least = 0.75;
+    for (const t of aim.targets) {
+      let d = ground(t.to);
+      if (pieces[t.to] && held < 0.5) {           // pointing at the enemy itself counts too
+        d = Math.min(d, 0.25 + 1.6 * missedBy(ray, t.to));
+      }
+      if (d < least) { least = d; to = t.to; take = t.take; }
+    }
+    if (home < 0.5 || home < least) to = aim.from;
+    Object.assign(aim, { to, take, goal: to != null && to !== aim.from ? new THREE.Vector3(worldX(to), 0, worldZ(to)) : to == null && at && home < 12 ? at : null });
+  }
+
+  function showAim(dt, now) {
+    aimGroup.visible = !!aim.goal;
+    if (!aim.goal) { aim.end.set(worldX(aim.from), 0, worldZ(aim.from)); return; }
+    aim.end.lerp(aim.goal, 1 - Math.exp(-dt * 26));
+    const locked = aim.to != null, color = locked ? (aim.take ? AIM.take : AIM.move) : AIM.none;
+    const x = worldX(aim.from), z = worldZ(aim.from), dx = aim.end.x - x, dz = aim.end.z - z, far = Math.hypot(dx, dz);
+    const near = 0.42, len = far - near - (locked ? 0.4 : 0);
+    trail.visible = len > 0.05;
+    if (trail.visible) {
+      trail.position.set(x + dx / far * near, 0.095, z + dz / far * near);
+      trail.rotation.y = Math.atan2(-dz, dx);
+      trail.scale.x = len;
+      trailMat.map.repeat.x = len / 0.7;
+      trailMat.map.offset.x = -(now * 0.0016) % 1;
+      trailMat.color.setHex(color);
+      trailMat.opacity = locked ? 1 : 0.7;
+    }
+    spot.visible = spotRing.visible = locked;
+    if (locked) {
+      for (const m of [spot, spotRing]) { m.position.x = aim.goal.x; m.position.z = aim.goal.z; m.material.color.setHex(color); }
+      spot.material.opacity = 0.62 + 0.16 * Math.sin(now * 0.007);
+    }
+  }
+
+  function endAim(given) {
+    if (!aim) return;
+    const { from, to } = aim;
+    aim = null;
+    aimGroup.visible = false;
+    orders.drop(from, given ? to : null);
   }
 
   // ---------- pieces ----------

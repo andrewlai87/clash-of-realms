@@ -23,9 +23,11 @@ const FlatBoard = (() => {
   const KEY = "cor-flat-view";
   let host, grid, art, button, onClick;
   let on = false, side = "w", last = null;
+  let held = null;               // the piece in his hand: { from, targets, to, ghost, aim }
+  let placed = null;             // the move he has just made by hand, which needn't slide as well
   const cells = [];
 
-  function init(wrap, click, onToggle) {
+  function init(wrap, click, orders, onToggle) {
     onClick = click;
     host = document.createElement("div");
     host.id = "flatboard";
@@ -38,6 +40,7 @@ const FlatBoard = (() => {
       cells.push(d);
       grid.appendChild(d);
     }
+    bindDrag(orders);
     art = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     art.setAttribute("viewBox", "0 0 8 8");
     art.setAttribute("class", "fb-art");
@@ -49,6 +52,73 @@ const FlatBoard = (() => {
     let stored = false;
     try { stored = localStorage.getItem(KEY) === "1"; } catch (e) {}
     setOn(stored);
+  }
+
+  // ---------- dragging a piece ----------
+
+  function bindDrag(orders) {
+    let start = null, dragged = false;       // where the finger went down; and whether it then dragged
+
+    const put = e => {
+      const box = grid.getBoundingClientRect(), one = box.width / 8;
+      const x = (e.clientX - box.left) / one, y = (e.clientY - box.top) / one;        // in squares
+      const away = sq => { const c = cellOf(sq); return Math.hypot(x - (c & 7) - 0.5, y - (c >> 3) - 0.5); };
+      let hit = null, least = 0.75;
+      for (const t of held.targets) if (away(t.to) < least) { least = away(t.to); hit = t; }
+      if (away(held.from) < Math.max(0.5, least)) hit = null, held.to = held.from;
+      else held.to = hit && hit.to;
+      const lift = e.pointerType === "mouse" ? 0 : 0.55;         // so a finger doesn't hide it
+      held.ghost.style.transform = `translate(${(x - 0.5) * one}px, ${(y - 0.5 - lift) * one}px) scale(${lift ? 1.45 : 1.15})`;
+      held.aim.hidden = !hit;
+      if (hit) {
+        const c = cellOf(hit.to);
+        held.aim.className = "fb-aim" + (hit.take ? " fb-take" : "");
+        held.aim.style.transform = `translate(${(c & 7) * 100}%, ${(c >> 3) * 100}%)`;
+      }
+    };
+
+    const finish = given => {
+      if (!held) return;
+      const { from, to, ghost, aim } = held;
+      held = null;
+      ghost.remove(); aim.remove();
+      cells[cellOf(from)].classList.remove("held");
+      placed = given && to != null && to !== from ? { from, to } : null;
+      orders.drop(from, given ? to : null);
+    };
+
+    grid.addEventListener("pointerdown", e => {
+      if (start) { finish(false); start = null; return; }       // a second finger: never mind
+      dragged = false;
+      placed = null;
+      if (e.button === 0) start = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    });
+    grid.addEventListener("pointermove", e => {
+      if (!start || e.pointerId !== start.id) return;
+      if (!dragged && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 7) {
+        dragged = true;
+        const box = grid.getBoundingClientRect(), at = v => Math.max(0, Math.min(7, Math.floor(v / box.width * 8)));
+        const from = squareAt(at(start.y - box.top) * 8 + at(start.x - box.left)), targets = orders.lift(from);
+        if (targets && targets.length) {
+          const el = cls => { const d = document.createElement("div"); d.className = cls; grid.appendChild(d); return d; };
+          held = { from, targets, to: from, aim: el("fb-aim"), ghost: el("fb-ghost") };
+          held.ghost.innerHTML = glyph(last.board[from]);
+          cells[cellOf(from)].classList.add("held");
+          try { grid.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+      }
+      if (held) put(e);
+    });
+    const release = e => {
+      if (!start || e.pointerId !== start.id) return;
+      start = null;
+      if (held && e.type === "pointerup") put(e);
+      finish(e.type === "pointerup");
+    };
+    grid.addEventListener("pointerup", release);
+    grid.addEventListener("pointercancel", release);
+    // the click that some browsers send after a drag isn't a tap
+    grid.addEventListener("click", e => { if (dragged) { dragged = false; e.stopPropagation(); } }, true);
   }
 
   const squareAt = cell => (side === "w" ? cell : 63 - cell);     // turning the board around is its own inverse
@@ -75,6 +145,7 @@ const FlatBoard = (() => {
       const cls = ["sq", (x + y) % 2 ? "dark" : "light"];
       if (view.last && (view.last.from === sq || view.last.to === sq)) cls.push("last");
       if (view.selected === sq) cls.push("sel");
+      if (held && held.from === sq) cls.push("held");
       if (view.check === sq) cls.push("check");
       let html = p ? glyph(p) : "";
       if (view.selected != null) {
@@ -119,7 +190,9 @@ const FlatBoard = (() => {
 
   // slide the moving symbol across, in step with the 3D figure behind it
   function slide(move) {
-    if (!on) return Promise.resolve();
+    const done = placed && placed.from === move.from && placed.to === move.to;
+    placed = null;
+    if (!on || done) return Promise.resolve();
     const a = cellOf(move.from), b = cellOf(move.to);
     const el = cells[a].querySelector(".fp");
     if (!el || !el.animate) return Promise.resolve();

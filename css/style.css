@@ -519,6 +519,13 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
   height: var(--flat-size);
 }
 #flatboard .fp { width: 100%; height: 100%; transform: translate(-50%, -50%); filter: none; z-index: 1; }
+.fb-grid { touch-action: none; }
+.fb-ghost, .fb-aim { position: absolute; top: 0; left: 0; width: 12.5%; height: 12.5%; pointer-events: none; }
+.fb-ghost { z-index: 6; filter: drop-shadow(0 6px 7px rgba(0, 0, 0, 0.45)); }
+#flatboard .fb-ghost .fp { display: block; transform: none; }
+#flatboard .held .fp { opacity: 0.3; }
+.fb-aim { z-index: 2; background: rgba(47, 174, 102, 0.4); box-shadow: inset 0 0 0 4px #2fae66; }
+.fb-aim.fb-take { background: rgba(220, 74, 60, 0.4); box-shadow: inset 0 0 0 4px #d8402f; }
 .fp { stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .fp-w { fill: #fffdf6; stroke: #2a1d10; }
 .fp-b { fill: #2b2632; stroke: #0c0910; }

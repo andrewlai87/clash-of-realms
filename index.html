@@ -27,7 +27,7 @@
   <div id="board3d-wrap">
     <div id="board3d"></div>
     <div id="battle3d-banner" hidden></div>
-    <div id="orbit-hint">drag to look around &nbsp;·&nbsp; scroll to zoom &nbsp;·&nbsp; click a piece to command it</div>
+    <div id="orbit-hint">tap or drag a piece to command it &nbsp;·&nbsp; drag the ground to look around</div>
   </div>
 
   <header>
@@ -119,11 +119,6 @@
         (location.protocol === "https:" || location.hostname === "localhost")) {
       // after the armies: saving files for later must not slow down getting them now
       addEventListener("armies-ready", () => navigator.serviceWorker.register("sw.js").catch(() => {}), { once: true });
-    }
-    // Touch devices get touch wording in the hint.
-    if (window.matchMedia && matchMedia("(pointer: coarse)").matches) {
-      document.getElementById("orbit-hint").innerHTML =
-        "drag to look around &nbsp;·&nbsp; pinch to zoom &nbsp;·&nbsp; tap a piece to command it";
     }
   </script>
 </body>
