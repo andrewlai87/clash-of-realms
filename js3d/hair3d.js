@@ -7,7 +7,7 @@
  * go with them (the graphics chip does the bending).
  *
  *   const sway = Hair3D.nyx.grow(fig, { moving });              for a statue
- *   const sway = Hair3D.seraph.follow(g, { head, back, moving }); for a moving body
+ *   const sway = Hair3D.seraph.follow(g, { head, back, moving, folded }); for a moving body
  *   call sway() once a frame
  *
  * Each head of hair is measured in its figure's own space: feet at the origin,
@@ -50,8 +50,15 @@ const Hair3D = (() => {
     frontEnd: 0.57, frontShade: [0.42, 0.85], frontDeg: [[286, 306], [62, 80]], frontWide: [0.008, 0.016], frontCurl: 0.017,
     shine: [0.03, 0.028, 0.038, 0.16],
   };
-  // The Seraph: golden, wavier, falling between her wings and over her high collar.
-  const LINE = [[1.62, -0.108], [1.56, -0.122], [1.51, -0.146], [1.45, -0.18], [1.38, -0.198], [1.3, -0.206], [1.2, -0.206], [1.0, -0.2]];
+  // The Seraph: golden, wavier, falling over her high collar and then over the top of
+  // her folded wings, which stand well out from her back (measured, like the rest).
+  const OVER_WINGS = [[1.62, -0.108], [1.56, -0.126], [1.51, -0.158], [1.45, -0.208], [1.39, -0.266], [1.33, -0.316], [1.26, -0.338], [1.18, -0.348], [1.1, -0.354], [1.0, -0.356]];
+  const BARE_BACK = [[1.62, -0.108], [1.56, -0.122], [1.51, -0.146], [1.45, -0.18], [1.38, -0.198], [1.3, -0.206], [1.2, -0.206], [1.0, -0.2]];
+  const along = (line, y) => {
+    let i = 0;
+    while (i < line.length - 2 && line[i + 1][0] > y) i++;
+    return lerp(line[i][1], line[i + 1][1], Math.max(0, Math.min(1, (line[i][0] - y) / (line[i][0] - line[i + 1][0]))));
+  };
   const SERAPH = {
     CX: 0, CZ: -0.012,
     SCALP: [
@@ -65,11 +72,10 @@ const Hair3D = (() => {
       [1.749, [14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14]],
     ],
     NAPE: 1.6, WAIST: 1.12, PART: 1.749, TEMPLE: 1.67, SHOULDER: [1.56, 1.46], CHEST: [1.62, 1.5],
-    back: (t, x) => {
-      const y = 1.6 - t * 0.48;
-      let i = 0;
-      while (i < LINE.length - 2 && LINE[i + 1][0] > y) i++;
-      return lerp(LINE[i][1], LINE[i + 1][1], Math.max(0, Math.min(1, (LINE[i][0] - y) / (LINE[i][0] - LINE[i + 1][0])))) + 1.5 * x * x;
+    // `folded`: 1 with her wings at rest, 0 with them spread in the air, clear of her back
+    back: (t, x, folded = 1) => {
+      const y = 1.6 - t * 0.48, k = ease(y, 1.5, 1.38) * folded;
+      return lerp(along(BARE_BACK, y), along(OVER_WINGS, y), folded) + lerp(1.5, 0.35, k) * x * x;
     },
     widen: t => 1 + 0.12 * ease(t, 0, 0.2) + 0.3 * ease(t, 0.25, 0.9),
     leave: [-0.05, 0.16],
@@ -350,7 +356,7 @@ const Hair3D = (() => {
     // The same hair on a body that moves: its roots go with her head, the rest hangs
     // down her back. `head` and `back` write the matrices that take her own space
     // to the world there.
-    function follow(g, { head, back, moving }) {
+    function follow(g, { head, back, moving, folded }) {
       const { geo, map } = build(), chains = BACK + 2, n = chains * JOINTS, v = new THREE.Vector3(), w = new THREE.Vector3(), size = new THREE.Vector3();
       const bones = [], inverses = [], rest = [];
       for (let c = 0; c < chains; c++) for (let j = 0; j < JOINTS; j++) {
@@ -371,16 +377,20 @@ const Hair3D = (() => {
       const FREE = [0, 0.45, 0.85, 1, 1, 1];                    // how far each joint is from going with her head
       const P = rest.map(() => new THREE.Vector3()), Q = rest.map(() => new THREE.Vector3()), G = rest.map(() => new THREE.Vector3());
       const away = new THREE.Vector3(), H = new THREE.Matrix4(), B = new THREE.Matrix4(), inv = new THREE.Matrix4(), out = new THREE.Matrix4(), qh = new THREE.Quaternion(), qb = new THREE.Quaternion(), q = new THREE.Quaternion(), was = new THREE.Vector3(1e9, 0, 0);
-      const lie = p => { p.z = Math.min(p.z, S.back((NAPE - p.y) / (NAPE - WAIST), p.x * 0.8) + 0.008); };
-      let clock = 0, last = 1 / 60, hung = 0;
+      const lie = p => { p.z = Math.min(p.z, S.back((NAPE - p.y) / (NAPE - WAIST), p.x * 0.8, wings) + 0.008); };
+      const stream = new THREE.Vector3();
+      let clock = 0, last = 1 / 60, hung = 0, wings = 1;
       return () => {
+        wings = folded();
         head(H); back(B);
         H.decompose(v, qh, size); B.decompose(v, qb, size);
         const now = performance.now(), gap = now - clock, dt = Math.min(1 / 30, Math.max(1 / 240, gap / 1000)), s = now * 0.001, sc = size.x;
         clock = now;
         inv.copy(B).invert();
       for (let i = 0; i < n; i++) G[i].copy(rest[i]).applyMatrix4(H).lerp(v.copy(rest[i]).applyMatrix4(B), FREE[i % JOINTS]);
-        // however she stands, the loose part hangs down
+        // however she stands, the loose part hangs down; in the air it streams out
+        // behind her, above her beating wings
+        stream.set(0, -0.3, -1).transformDirection(B);
         for (let i = 0; i < n; i++) {
           const j = i % JOINTS;
           if (j < 2) { away.copy(G[i]); continue; }
@@ -388,7 +398,9 @@ const Hair3D = (() => {
           away.copy(G[i]);
           const l = v.length();
           v.y -= l * 1.4;
-          G[i].copy(G[i - 1]).addScaledVector(v.normalize(), l);
+          v.normalize();
+          if (i < BACK * JOINTS) v.lerp(stream, 0.85 * (1 - wings)).normalize();
+          G[i].copy(G[i - 1]).addScaledVector(v, l);
           if (i < BACK * JOINTS) { v.copy(G[i]).applyMatrix4(inv); lie(v); G[i].copy(v).applyMatrix4(B); }
         }
         if (hung < 3 || gap > 400 || !(P[0].distanceTo(G[0]) < 0.7)) { for (let i = 0; i < n; i++) { P[i].copy(G[i]); Q[i].copy(G[i]); } hung++; last = 1 / 60; }

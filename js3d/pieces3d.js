@@ -2283,7 +2283,7 @@ const Pieces3D = (() => {
         const k = gown.skeleton.bones.indexOf(bone), sewn = new THREE.Matrix4().multiplyMatrices(gown.skeleton.boneInverses[k], gown.bindMatrix);
         return m => { bone.updateWorldMatrix(true, false); m.multiplyMatrices(bone.matrixWorld, sewn); };
       };
-      hair = Hair3D.seraph.follow(g, { head: ride(head), back: ride(spine), moving: () => g.userData.fly });
+      hair = Hair3D.seraph.follow(g, { head: ride(head), back: ride(spine), moving: () => g.userData.fly, folded: () => g.userData.stand ?? 1 });
     }
     g.userData.postAnimate = () => {
       for (const [bn, q] of legRest) bn.quaternion.copy(q);
