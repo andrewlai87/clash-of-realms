@@ -233,6 +233,30 @@ const Engine = (() => {
       if (this.turn === "b") this.fullmove--;
     }
 
+    // The position as the repetition rule sees it: same men, same side to move, same rights.
+    key() {
+      const c = this.castling, ep = this.ep >= 0 && this.legalMoves().some(m => m.flags === "ep");
+      return this.board.map(p => p || "-").join("") + this.turn + [c.wK, c.wQ, c.bK, c.bQ].map(Number).join("") + (ep ? this.ep : "");
+    }
+
+    // This position and those before it, newest first, back to the last capture or pawn move
+    // (nothing older can come up again).
+    recent() {
+      const g = Object.assign(new Game(), {
+        board: this.board.slice(), turn: this.turn, castling: { ...this.castling }, ep: this.ep,
+        halfmove: this.halfmove, fullmove: this.fullmove, history: this.history.slice(),
+      });
+      const out = [g.key()];
+      while (g.halfmove > 0 && g.history.length) { g.undo(); out.push(g.key()); }
+      return out;
+    }
+
+    // how many times this position has been on the board
+    repeats() {
+      const all = this.recent();
+      return all.filter(k => k === all[0]).length;
+    }
+
     insufficient() {
       const minors = [];
       for (let i = 0; i < 64; i++) {

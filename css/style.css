@@ -79,7 +79,8 @@ header h1 {
   top: var(--t); left: 50%;
   transform: translateX(-50%);
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap; justify-content: center;
+  gap: 2px 14px;
   align-items: center;
   font-size: clamp(15px, 2.2vw, 22px);
   font-weight: bold;
@@ -90,6 +91,7 @@ header h1 {
   white-space: nowrap;
 }
 #battle3d-banner[hidden] { display: none; }
+#battle3d-banner small { flex-basis: 100%; text-align: center; font-size: 16px; font-weight: normal; letter-spacing: 0; color: #ded4f0; }
 
 #orbit-hint {
   position: absolute;
@@ -228,7 +230,7 @@ header h1 {
   top: var(--t); left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  max-width: calc(100vw - 2 * (var(--pad) + 2 * var(--gap) + 8px));
+  max-width: min(600px, calc(100vw - 2 * (var(--pad) + 2 * var(--gap) + 8px)));
   padding: 11px 20px;
   border-radius: 22px;
   border: 1px solid #6a5890;

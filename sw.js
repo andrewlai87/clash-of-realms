@@ -31,6 +31,7 @@ const CODE = [
   "js/quests/mating.js",
   "js/quests/ideas.js",
   "js/quests/realms.js",
+  "js/advice.js",
   "js/progress.js",
   "js/quests/quests.js",
   "js3d/tween3d.js",

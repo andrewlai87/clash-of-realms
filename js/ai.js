@@ -115,6 +115,7 @@ const AI = (() => {
 
   let deadline = Infinity;
   let nodeCount = 0;
+  let seen = new Set();   // positions this game has already been through
   let killers = [];   // killers[ply] = [move, move] — quiet moves that caused cutoffs
 
   function resetSearch(dl) {
@@ -272,6 +273,10 @@ const AI = (() => {
     return best;
   }
 
+  // Going back to a position is a step toward a draw, so it's worth nothing: whoever
+  // is winning finds something better, and whoever is losing is glad of it.
+  const again = game => seen.size > 1 && seen.has(game.key());
+
   // Levels 1-4: a single fixed-depth search, fast enough to stay synchronous.
   function bestMoveFixed(game, cfg) {
     const moves = game.legalMoves();
@@ -285,7 +290,7 @@ const AI = (() => {
     for (const m of moves) {
       game.make(m);
       let s;
-      try { s = -search(game, cfg.depth - 1, -Infinity, Infinity, 1); }
+      try { s = again(game) ? 0 : -search(game, cfg.depth - 1, -Infinity, Infinity, 1); }
       finally { game.undo(); }
       if (cfg.jitter) s += (Math.random() * 2 - 1) * cfg.jitter;
       if (s > bestScore) { bestScore = s; best = m; }
@@ -315,7 +320,7 @@ const AI = (() => {
         for (const m of ordering) {
           game.make(m);
           let s;
-          try { s = -search(game, depth - 1, -Infinity, sharp ? -iterScore : Infinity, 1); }
+          try { s = again(game) ? 0 : -search(game, depth - 1, -Infinity, sharp ? -iterScore : Infinity, 1); }
           finally { game.undo(); }
           scored.push({ m, s });
           if (s > iterScore) { iterScore = s; iterBest = m; }
@@ -336,6 +341,7 @@ const AI = (() => {
 
   async function decide(game, level, hintMs) {
     const cfg = LEVELS[level] || LEVELS.knight;
+    seen = new Set(game.seen || game.recent());
     if (typeof cfg.timeMs === "number") {
       resetSearch(performance.now() + (hintMs || cfg.timeMs));
       return await iterativeDeepen(game, cfg, !!hintMs);
@@ -369,7 +375,7 @@ const AI = (() => {
     if (alone) return decide(game, level, hintMs);
     if (waiting) { dismiss(); waiting.answer(null); }
     const { board, turn, castling, ep, halfmove, fullmove } = game;
-    const position = { board: board.slice(), turn, castling: { ...castling }, ep, halfmove, fullmove };
+    const position = { board: board.slice(), turn, castling: { ...castling }, ep, halfmove, fullmove, seen: game.recent() };
     return new Promise((resolve, reject) => {
       const id = ++asked;
       const finish = () => { clearTimeout(timer); waiting = null; };

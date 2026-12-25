@@ -83,7 +83,8 @@
     turnBanner.innerHTML = `<span class="shield ${c === "w" ? "shield-w" : "shield-b"}"></span> ${factionName(c)} to move`;
     if (extra) statusMsg.textContent = extra;
     else if (game.inCheck()) statusMsg.textContent = "⚠ The " + (c === "w" ? "Ivory" : "Obsidian") + " King is in peril — check!";
-    else statusMsg.textContent = state.mode === "ai" && c !== state.playerColor ? "The enemy plots its move…" : "";
+    else if (state.mode === "ai" && c !== state.playerColor) statusMsg.textContent = "The enemy plots its move…";
+    else statusMsg.textContent = game.repeats() === 2 ? "This position has come up twice. A third time is a draw." : "";
   }
 
   // in a quest the side changes from puzzle to puzzle, so the banner says which one he is
@@ -171,6 +172,8 @@
 
   const SQ = i => "abcdefgh"[i % 8] + (8 - Math.floor(i / 8));
   let hintId = 0;
+  let clue = null;                 // { move, reason }: a clue is on show, and this is what the next tap tells
+  const hintLabel = document.querySelector("#btn-hint span");
 
   function thinking(on) { document.getElementById("btn-hint").classList.toggle("thinking", on); }
 
@@ -178,6 +181,8 @@
     hintId++;
     thinking(false);
     state.hint = null;
+    clue = null;
+    hintLabel.textContent = "Hint";
     Board3D.setHint(null);
     syncFlat();
     if (statusMsg.textContent.startsWith("💡")) statusMsg.textContent = "";
@@ -185,7 +190,9 @@
 
   const HINT_MS = 500;
 
+  // The first tap gives a clue to think about. The second shows the move, and why it's good.
   async function showHint() {
+    if (clue && !state.busy && !state.over) return tellHint();
     if (!assembled || state.busy || state.over || document.querySelector("#btn-hint.thinking")) return;
     if (state.mode === "ai" && game.turn !== state.playerColor) return;
     const id = ++hintId;
@@ -195,13 +202,22 @@
     if (id !== hintId) return;                            // the position moved on while we thought
     thinking(false);
     if (state.busy || !move) return;
-    state.selected = null;
     state.helps++;
+    clue = Object.assign(Advice.explain(game, move), { move });
+    hintLabel.textContent = "Show me";
+    statusMsg.textContent = `💡 ${clue.clue}`;
+  }
+
+  function tellHint() {
+    const { move, reason } = clue, who = Pieces.NAMES[game.board[move.from]];
+    const foe = move.flags === "ep" ? Engine.other(game.turn) + "p" : game.board[move.to];
+    state.selected = null;
     state.hint = move;
     refreshMarkers();
-    const foe = move.flags === "ep" ? Engine.other(game.turn) + "p" : game.board[move.to];
-    const action = foe ? `takes ${Pieces.NAMES[foe]} on` : "to";
-    statusMsg.textContent = `💡 Your advisors suggest: ${Pieces.NAMES[game.board[move.from]]} on ${SQ(move.from)} ${action} ${SQ(move.to)}.`;
+    hintLabel.textContent = "Hint";
+    statusMsg.textContent = "💡 " + (move.flags === "castleK" || move.flags === "castleQ" ? `Castle! Move your ${who} to ${SQ(move.to)}.`
+      : foe ? `Take ${foe === "bq" ? "" : "the "}${Pieces.NAMES[foe]} on ${SQ(move.to)} with your ${who} on ${SQ(move.from)}.`
+      : `Move your ${who} from ${SQ(move.from)} to ${SQ(move.to)}.`) + " " + reason;
   }
 
   // ---------- moving ----------
@@ -248,7 +264,8 @@
     renderCaptured();
     refreshStatus();
 
-    const st = game.status();
+    let st = game.status();
+    if (!st.over && game.repeats() >= 3) st = { over: true, result: "draw", reason: "repeat" };
     state.over = st.over;
     keep();
     if (st.over) return endGame(st);
@@ -349,6 +366,7 @@
     } else {
       title = "An Uneasy Truce";
       sub = st.reason === "stalemate" ? "Stalemate — no legal moves remain."
+        : st.reason === "repeat" ? "Draw — the same position came up three times."
         : st.reason === "fifty" ? "Draw — fifty moves without progress."
         : "Draw — neither army can force victory.";
       Sound.check();

@@ -1241,7 +1241,7 @@ const Battle3D = (() => {
     Board3D.trackAnim(def);   // keep the victim's animations running while detached
 
     const banner = document.getElementById("battle3d-banner");
-    banner.innerHTML = `<span>${fighterName(attackerPiece)}</span><span class="bt-vs">⚔</span><span>${fighterName(defenderPiece)}</span>`;
+    banner.innerHTML = `<span>${fighterName(attackerPiece)}</span><span class="bt-vs">⚔</span><span>${fighterName(defenderPiece)}</span><small>Tap to skip</small>`;
     banner.hidden = false;
 
     Board3D.onSkip(skip);
