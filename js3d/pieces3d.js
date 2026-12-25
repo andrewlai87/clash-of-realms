@@ -372,7 +372,7 @@ const Pieces3D = (() => {
     }).then(() => got(file, 1));
     const special = {
       wyvern: g => { mountSrc = g; }, phoenix: g => { phxSrc = g; }, props: g => { armsSrc = g; }, shadowmage: g => { mageSrc = g; },
-      ganfaul: g => { MX.ganfaul = g; plainShoulder(g); }, maria: g => { MX.maria = g; openGown(g); },
+      ganfaul: g => { MX.ganfaul = g; plainShoulder(g); }, vampire: g => { MX.vampire = g; openRobe(g); }, maria: g => { MX.maria = g; openGown(g); },
       wings: g => { prepWings(g); }, nyx: g => { nyxSrc = g; openNyx(g); }, treeman: g => { heavySrc.w = g; }, golem: g => { heavySrc.b = g; },
     };
     const jobs = {
@@ -674,24 +674,25 @@ const Pieces3D = (() => {
     if (shL && shR) { g.updateMatrixWorld(true); if (backDir().z < 0) flip = -1; }     // in the bind pose he faces -z
     let len = h * 0.72;
     if (neck) len = anchor().y - 0.16;
-    const W0 = h * 0.2, W1 = h * (dark ? 0.4 : 0.34);
+    const W0 = h * (dark ? 0.165 : 0.2), W1 = h * (dark ? 0.4 : 0.34);
     const geo = new THREE.PlaneGeometry(1, 1, 10, 14);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const u = pos.getX(i) * 2, v = 0.5 - pos.getY(i);          // u: -1..1 across, v: 0 at the shoulders, 1 at the hem
       const w = W0 + (W1 - W0) * Math.pow(v, 0.8);
       const wrap = (1 - v) * 0.55 + 0.12;                         // curls round the shoulders, flatter at the hem
-      pos.setXYZ(i, u * w * (1 - wrap * 0.12 * u * u), -v * len,
+      pos.setXYZ(i, u * w * (1 - wrap * 0.12 * u * u), -v * len - (dark ? u * u * u * u * h * 0.035 * (1 - v) : 0),
         -u * u * w * wrap + v * h * 0.1 + Math.sin(v * 7 + u * 2.5) * 0.012 * v);
     }
     geo.computeVertexNormals();
-    const outer = dark ? new THREE.MeshStandardMaterial({ color: 0x121016, roughness: 0.9, side: THREE.FrontSide })
+    const outer = dark ? new THREE.MeshStandardMaterial({ color: 0x19151f, roughness: 0.62, side: THREE.FrontSide })
       : new THREE.MeshStandardMaterial({ map: goldBrocade().color, roughnessMap: goldBrocade().sheen, roughness: 1, metalness: 0.3, side: THREE.FrontSide });
     const lining = new THREE.MeshStandardMaterial({ color: dark ? 0x8a1524 : 0xe9e2d2, roughness: 0.95, side: THREE.BackSide });
     // The sheet is real cloth: a grid of points hung from the shoulders, pulled
     // by gravity and pushed off his body, simulated in world space so it trails
     // and settles on its own. Its vertices are written back in the piece's space.
-    for (const m of [outer, lining]) { const sheet = new THREE.Mesh(geo, m); sheet.castShadow = true; sheet.frustumCulled = false; g.add(sheet); }
+    const folds = dark ? foldedSheet(11, 15, h) : null;
+    for (const m of [outer, lining]) { const sheet = new THREE.Mesh(folds ? folds.geo : geo, m); sheet.castShadow = true; sheet.frustumCulled = false; g.add(sheet); }
     const COLS = 11, ROWS = 15, N = COLS * ROWS;
     const rest = [], P = [], Q = [];           // rest shape (cape space), position, previous position (world)
     for (let i = 0; i < N; i++) { rest.push(new THREE.Vector3().fromBufferAttribute(pos, i)); P.push(new THREE.Vector3()); Q.push(new THREE.Vector3()); }
@@ -703,18 +704,20 @@ const Pieces3D = (() => {
       if (c + 1 < COLS) link(i, i + 1);
       if (r + 1 < ROWS && c + 1 < COLS) { link(i, i + COLS + 1); link(i + 1, i + COLS); }
       if (r + 2 < ROWS) link(i, i + 2 * COLS);          // resists folding
-      if (c + 2 < COLS) link(i, i + 2);
+      if (c + 2 < COLS && !dark) link(i, i + 2);         // (the velvet cape is left free to fold)
     }
     const tether = rest.map((p, i) => p.distanceTo(rest[i % COLS]) * 1.03);    // never stretches past its own length
     // his body, as capsules between joints: [from, to, radius]
     const B = n => char.getObjectByName("mixamorig" + n);
     const body = [
-      ["Hips", "Spine2", 0.118], ["Spine2", "Neck", 0.112], ["Neck", "Head", 0.075],
+      ["Hips", "Spine2", dark ? 0.15 : 0.118], ["Spine2", "Neck", dark ? 0.125 : 0.112], ["Neck", "Head", 0.075],
       ["LeftUpLeg", "LeftLeg", 0.074], ["LeftLeg", "LeftFoot", 0.058], ["RightUpLeg", "RightLeg", 0.074], ["RightLeg", "RightFoot", 0.058],
       ["LeftArm", "LeftForeArm", 0.056], ["LeftForeArm", "LeftHand", 0.05], ["RightArm", "RightForeArm", 0.056], ["RightForeArm", "RightHand", 0.05],
-    ].map(([a, b, r]) => ({ a: B(a), b: B(b), r: r * h, pa: new THREE.Vector3(), pb: new THREE.Vector3() })).filter(k => k.a && k.b);
-    // the vampire's robe hangs from his hips: the cape lies over it
-    const skirt = dark && B("Hips") ? { a: B("Hips"), r: 0.19 * h, pa: new THREE.Vector3(), pb: new THREE.Vector3() } : null;
+    ].filter(([a]) => !(dark && /Leg/.test(a)))              // (his robe is between his legs and the cape)
+      .map(([a, b, r]) => ({ a: B(a), b: B(b), r: r * h, pa: new THREE.Vector3(), pb: new THREE.Vector3() })).filter(k => k.a && k.b);
+    // the vampire's robe hangs from his belt, and the cape lies over it
+    const robe = dark ? hangRobe(g, char, h, RISE) : null;
+    if (robe) robe.lined = true;
     const d = new THREE.Vector3(), cpt = new THREE.Vector3(), inv = new THREE.Matrix4();
     const pushOut = (p, k) => {
       d.subVectors(k.pb, k.pa);
@@ -744,7 +747,6 @@ const Pieces3D = (() => {
       }
       for (const k of body) { k.pa.setFromMatrixPosition(k.a.matrixWorld); k.pb.setFromMatrixPosition(k.b.matrixWorld); }
       const floor = g.position.y + RISE + 0.03;
-      if (skirt) { skirt.pa.setFromMatrixPosition(skirt.a.matrixWorld); skirt.pb.copy(skirt.pa).setY(floor + skirt.r * 0.5); }
       const s = now * 0.001, k2 = dt * dt;
       for (let i = COLS; i < N; i++) {
         const p = P[i], q = Q[i];
@@ -767,7 +769,7 @@ const Pieces3D = (() => {
         for (let i = COLS; i < N; i++) {
           const p = P[i];
           for (const k of body) pushOut(p, k);
-          if (skirt) pushOut(p, skirt);
+          if (robe) robe.clear(p);
           if (p.y < floor) p.y = floor;
         }
       }
@@ -778,14 +780,22 @@ const Pieces3D = (() => {
         if (l > tether[i]) P[i].copy(pin).addScaledVector(d, tether[i] / l);
       }
       inv.copy(g.matrixWorld).invert();
+      if (folds) return folds(P, inv, s);
       for (let i = 0; i < N; i++) { d.copy(P[i]).applyMatrix4(inv); pos.setXYZ(i, d.x, d.y, d.z); }
       pos.needsUpdate = true;
       geo.computeVertexNormals();
     };
     if (dark) {
-      // a high standing collar
-      const cg = new THREE.CylinderGeometry(h * 0.16, h * 0.105, h * 0.17, 20, 1, true, -Math.PI * 0.62, Math.PI * 1.24);
-      add(cape, cg, new THREE.MeshStandardMaterial({ color: 0x121016, roughness: 0.85, side: THREE.FrontSide }), 0, h * 0.045, -h * 0.085);
+      // a high standing collar: low behind his head, sweeping up to a point on either
+      // side, and curling outward at the top
+      const span = Math.PI * 0.62, cg = new THREE.CylinderGeometry(1, 1, 1, 32, 8, true, -span, span * 2), cp = cg.attributes.position;
+      for (let i = 0; i < cp.count; i++) {
+        const v = cp.getY(i) + 0.5, a = Math.atan2(cp.getX(i), cp.getZ(i)), side = Math.min(1, Math.abs(a) / span);
+        const tall = h * (0.115 + 0.075 * Math.pow(side, 2.2)), out = h * (0.1 + 0.018 * v + 0.05 * v * v * v);
+        cp.setXYZ(i, Math.sin(a) * out, v * tall - h * 0.085, Math.cos(a) * out);
+      }
+      cg.computeVertexNormals();
+      add(cape, cg, new THREE.MeshStandardMaterial({ color: 0x19151f, roughness: 0.62, side: THREE.FrontSide }), 0, h * 0.045, -h * 0.085);
       add(cape, cg, new THREE.MeshStandardMaterial({ color: 0x8a1524, roughness: 0.9, side: THREE.BackSide }), 0, h * 0.045, -h * 0.085);
     } else {
       // an ermine mantle across the shoulders, clasped in gold
@@ -886,9 +896,100 @@ const Pieces3D = (() => {
       }
       cape.rotation.y = yaw;
       cape.position.set(p.x + Math.sin(yaw) * h * 0.1, p.y - h * 0.005, p.z + Math.cos(yaw) * h * 0.1);
+      if (robe) robe();
       cloth();
     };
     g.userData.postAnimate();
+  }
+
+  // The Vampire Lord's robe below the belt: heavy velvet, open to his stride.
+  function hangRobe(g, char, h, rise) {
+    let cloth = null, gold = null;
+    char.traverse(o => { if (o.isSkinnedMesh) { if (o.material.name === "GownCloth") cloth = o; if (o.material.name === "GownGold") gold = o; } });
+    if (!cloth || !gold || !MX.vampire.waist) return null;
+    const at = cloth.skeleton.bones.findIndex(b => b.name === "mixamorigHips"), hip = cloth.skeleton.bones[at];
+    const sewn = new THREE.Matrix4().multiplyMatrices(cloth.skeleton.boneInverses[at], cloth.bindMatrix);
+    const line = MX.vampire.waist, mx = line.reduce((n, p) => n + p[0], 0) / line.length, mz = line.reduce((n, p) => n + p[1], 0) / line.length;
+    const belt = beltOf(line.map(([x, z]) => [x - mx, z - mz]));
+    const rows = [], top = ROBE_WAIST + 0.012, hem = 0.115, n = 13;
+    for (let r = 0; r < n; r++) {
+      const v = r / (n - 1), k = Math.min(1, v * 2);
+      rows.push({ x: mx, z: mz - 0.03 * v, y: top + (hem - top) * v, r: belt.map(b => (b + (0.265 - b) * k) * (v ? 1.01 : 0.965) + 0.25 * Math.pow(v, 0.9)) });
+    }
+    // velvet, and gold thread rather than polished plate, which mirrored the dark ground
+    cloth.material.roughness = 0.75;
+    gold.material.metalness = 0.45; gold.material.roughness = 0.5;
+    gold.material.color.setHex(0xb8892f);
+    // it turns with his hips but always hangs straight down
+    const hang = new THREE.Object3D(), B = m => char.getObjectByName("mixamorig" + m);
+    return makeSkirt(g, {
+      rows, fitted: 1, hang, stride: true, sway: h * 0.5, pleats: 11, depth: 0.12, floor: rise + 0.014, bands: [[24, 27], [33, 36]],
+      cloth: cloth.material.clone(), trim: gold.material.clone(),
+      legs: ["Left", "Right"].reduce((all, s) => all.concat([[B(s + "UpLeg"), B(s + "Leg"), 0.09 * h], [B(s + "Leg"), B(s + "Foot"), 0.084 * h], [B(s + "Foot"), B(s + "ToeBase"), 0.05 * h]]), []),
+      pin: m => {
+        hip.updateWorldMatrix(true, false);
+        m.multiplyMatrices(hip.matrixWorld, sewn);
+        hang.rotation.y = Math.atan2(m.elements[8], m.elements[10]);
+      },
+    });
+  }
+
+  // The surface drawn over a sheet of hanging cloth: rounded between its points,
+  // with uneven folds that are gathered at the top and deepen toward the hem.
+  function foldedSheet(COLS, ROWS, h) {
+    const SU = 6, SV = 2, U = (COLS - 1) * SU + 1, V = (ROWS - 1) * SV + 1;
+    const pos = new Float32Array(U * V * 3), nor = new Float32Array(U * V * 3), smooth = new Float32Array(U * V * 3), row = new Float32Array(ROWS * U * 3);
+    const uv = new Float32Array(U * V * 2), idx = [];
+    for (let v = 0; v < V; v++) for (let u = 0; u < U; u++) {
+      uv.set([u / (U - 1), 1 - v / (V - 1)], (v * U + u) * 2);
+      if (u < U - 1 && v < V - 1) { const p = v * U + u; idx.push(p, p + U, p + 1, p + U, p + U + 1, p + 1); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(idx);
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    const cr = t => [(-t + 2 * t * t - t * t * t) / 2, (2 - 5 * t * t + 3 * t * t * t) / 2, (t + 4 * t * t - 3 * t * t * t) / 2, (t * t * t - t * t) / 2];
+    const WU = Array.from({ length: SU }, (_, i) => cr(i / SU));
+    const phase = [], deep = [];
+    for (let u = 0; u < U; u++) {
+      const a = u / (U - 1);
+      phase.push(a * Math.PI * 2 * 6.5 + 1.3 * Math.sin(a * 5 + 0.7) + 0.6 * Math.sin(a * 13));
+      deep.push((0.8 + 0.35 * Math.sin(a * 9 + 1)) * Math.min(1, 0.35 + 5 * Math.min(a, 1 - a)));
+    }
+    const facing = from => {
+      for (let v = 0; v < V; v++) for (let u = 0; u < U; u++) {
+        const o = (v * U + u) * 3, a = (v * U + Math.max(0, u - 1)) * 3, b = (v * U + Math.min(U - 1, u + 1)) * 3, c = (Math.max(0, v - 1) * U + u) * 3, d = (Math.min(V - 1, v + 1) * U + u) * 3;
+        const ux = from[b] - from[a], uy = from[b + 1] - from[a + 1], uz = from[b + 2] - from[a + 2], vx = from[c] - from[d], vy = from[c + 1] - from[d + 1], vz = from[c + 2] - from[d + 2];
+        const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.sqrt(x * x + y * y + z * z) || 1;
+        nor[o] = x / l; nor[o + 1] = y / l; nor[o + 2] = z / l;
+      }
+    };
+    const draw = (P, inv, s) => {
+      const E = inv.elements, L = U * 3;
+      for (let r = 0; r < ROWS; r++) for (let u = 0; u < U; u++) {
+        const c = Math.min(COLS - 2, Math.floor(u / SU)), w = u === U - 1 ? [0, 0, 1, 0] : WU[u % SU], o = (r * U + u) * 3, i = r * COLS;
+        const a = P[i + Math.max(0, c - 1)], b = P[i + c], d = P[i + c + 1], e = P[i + Math.min(COLS - 1, c + 2)];
+        const x = a.x * w[0] + b.x * w[1] + d.x * w[2] + e.x * w[3], y = a.y * w[0] + b.y * w[1] + d.y * w[2] + e.y * w[3], z = a.z * w[0] + b.z * w[1] + d.z * w[2] + e.z * w[3];
+        row[o] = E[0] * x + E[4] * y + E[8] * z + E[12]; row[o + 1] = E[1] * x + E[5] * y + E[9] * z + E[13]; row[o + 2] = E[2] * x + E[6] * y + E[10] * z + E[14];
+      }
+      for (let v = 0; v < V; v++) {
+        const r = v >> 1, half = v & 1, r0 = Math.max(0, r - 1) * L, r1 = r * L, r2 = Math.min(ROWS - 1, r + 1) * L, r3 = Math.min(ROWS - 1, r + 2) * L;
+        for (let j = 0; j < L; j++) smooth[v * L + j] = half ? (9 * (row[r1 + j] + row[r2 + j]) - row[r0 + j] - row[r3 + j]) / 16 : row[r1 + j];
+      }
+      facing(smooth);
+      for (let v = 0; v < V; v++) {
+        const f = v / (V - 1), k = h * (0.006 + 0.03 * Math.pow(f, 0.75));
+        for (let u = 0; u < U; u++) {
+          const o = (v * U + u) * 3, e = (Math.sin(phase[u] + 0.35 * f * Math.sin(s * 0.9 + u * 0.12)) + 0.55) * deep[u] * k;
+          for (let q = 0; q < 3; q++) pos[o + q] = smooth[o + q] + nor[o + q] * e;
+        }
+      }
+      facing(pos);
+      geo.attributes.position.needsUpdate = geo.attributes.normal.needsUpdate = true;
+    };
+    draw.geo = geo;
+    return draw;
   }
 
   // wrap a rigged character with a mixer and the play/playOnce helpers the
@@ -1798,8 +1899,19 @@ const Pieces3D = (() => {
     strip(V - 1 - (opts.hem || 1), V - 1);
     const trimmed = idx.length;
     strip(cut, V - 1 - (opts.hem || 1));
-    geo.addGroup(0, trimmed, 1);
-    geo.addGroup(trimmed, idx.length - trimmed, 0);
+    if (opts.bands) {
+      // strips of trim down its length: [from, to] in steps round the skirt
+      const banded = t => { const u = Math.min(...[0, 1, 2].map(k => idx[t + k] % U)); return opts.bands.some(([a, b]) => u >= a && u < b); };
+      const plain = [], band = [];
+      for (let t = trimmed; t < idx.length; t += 3) (banded(t) ? band : plain).push(idx[t], idx[t + 1], idx[t + 2]);
+      idx.length = trimmed;
+      idx.push(...band, ...plain);
+      geo.addGroup(0, trimmed + band.length, 1);
+      geo.addGroup(trimmed + band.length, plain.length, 0);
+    } else {
+      geo.addGroup(0, trimmed, 1);
+      geo.addGroup(trimmed, idx.length - trimmed, 0);
+    }
     geo.setIndex(idx);
     const pa = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), na = new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("position", pa);
@@ -1816,6 +1928,28 @@ const Pieces3D = (() => {
     const fine = new Float32Array(R * U * 3);
     let hung = 0, clock = 0, last = 1 / 60;            // hung: how often it was laid at rest since she was made
 
+    // legs that stride: wherever one reaches past the cloth, the cloth is carried out in
+    // front of it (never pushed in behind it)
+    const stride = first => {
+      for (let r = first / C; r < R; r++) {
+        let cx = 0, cy = 0, cz = 0;
+        for (let c = 0; c < C; c++) { const j = (r * C + c) * 3; cx += G[j] / C; cy += P[j + 1] / C; cz += G[j + 2] / C; }
+        for (const k of legs) {
+          const dy = k.q.y - k.p.y, t = Math.max(0, Math.min(1, Math.abs(dy) < 1e-4 ? 1 : (cy - k.p.y) / dy)), off = cy - k.p.y - dy * t;
+          const wide = k.r * k.r - off * off;
+          if (wide <= 0) continue;
+          const lx = k.p.x + (k.q.x - k.p.x) * t - cx, lz = k.p.z + (k.q.z - k.p.z) * t - cz;
+          for (let c = 0; c < C; c++) {
+            const j = (r * C + c) * 3, x = P[j] - cx, z = P[j + 2] - cz, l = Math.hypot(x, z) || 1e-6, along = (lx * x + lz * z) / l, side = (lx * z - lz * x) / l, w = wide - side * side;
+            if (along <= 0 || w <= 0) continue;
+            const e = (along + Math.sqrt(w)) / l;
+            if (e > 1) { P[j] = cx + x * e; P[j + 2] = cz + z * e; }
+          }
+        }
+      }
+    };
+
+    const soft = opts.stride && new Float32Array(N * 3);
     const settle = (now, dt) => {
       const E = M.elements, T = turn.elements, s = now * 0.001;
       // where every point would hang if she stood still
@@ -1831,7 +1965,7 @@ const Pieces3D = (() => {
           G[j] = ox + T[0] * x + T[4] * y + T[8] * z; G[j + 1] = oy + T[1] * x + T[5] * y + T[9] * z; G[j + 2] = oz + T[2] * x + T[6] * y + T[10] * z;
         }
       }
-      if (hung < 3 || now - clock > 400 || far > 0.7) { P.set(G); Q.set(G); hung++; clock = now; last = 1 / 60; return; }
+      if (hung < 3 || now - clock > 400 || far > 0.7) { P.set(G); if (opts.stride) stride(K * C); Q.set(P); hung++; clock = now; last = 1 / 60; return; }
       for (let j = 0; j < K * C * 3; j++) { P[j] = G[j]; Q[j] = G[j]; }
       const keep = Math.pow(0.955, dt * 60) * dt / last, k2 = dt * dt;
       last = dt; clock = now;
@@ -1849,7 +1983,7 @@ const Pieces3D = (() => {
           P[j + 2] += (Math.sin(a) * gust + Math.cos(s * 0.8) * 0.8) * wind;
         }
       }
-      const floor = g.position.y + 0.06, first = K * C, sc = size.x;
+      const floor = g.position.y + (opts.floor || 0.06), first = K * C, sc = size.x;
       for (let it = 0; it < 4; it++) {
         for (let i = 0; i < ll.length; i++) {
           const a = la[i] * 3, b = lb[i] * 3;
@@ -1858,13 +1992,25 @@ const Pieces3D = (() => {
           if (!pinned) { P[a] += x * e; P[a + 1] += y * e; P[a + 2] += z * e; }
           P[b] -= x * e; P[b + 1] -= y * e; P[b + 2] -= z * e;
         }
-        for (const k of legs) {
+        if (opts.stride) stride(first);
+        else for (const k of legs) {
           const dx = k.q.x - k.p.x, dy = k.q.y - k.p.y, dz = k.q.z - k.p.z, dd = dx * dx + dy * dy + dz * dz || 1;
           for (let j = first * 3; j < N * 3; j += 3) {
             let t = ((P[j] - k.p.x) * dx + (P[j + 1] - k.p.y) * dy + (P[j + 2] - k.p.z) * dz) / dd;
             t = t < 0 ? 0 : t > 1 ? 1 : t;
             const x = P[j] - k.p.x - dx * t, y = P[j + 1] - k.p.y - dy * t, z = P[j + 2] - k.p.z - dz * t, l = x * x + y * y + z * z;
             if (l < k.r * k.r && l > 1e-9) { const e = k.r / Math.sqrt(l) - 1; P[j] += x * e; P[j + 1] += y * e; P[j + 2] += z * e; }
+          }
+        }
+      }
+      if (opts.stride) {
+        // heavy cloth: no sharp creases where a knee lifts it
+        soft.set(P);
+        for (let r = K; r < R; r++) for (let c = 0; c < C; c++) {
+          const j = at(r, c) * 3, a = at(r, c - 1) * 3, b = at(r, c + 1) * 3, u = at(r - 1, c) * 3, d = at(r + 1 < R ? r + 1 : r, c) * 3;
+          for (let k = 0; k < 3; k++) {
+            const round = (soft[a + k] + soft[b + k]) / 2 - soft[j + k], down = r + 1 < R ? (soft[u + k] + soft[d + k]) / 2 - soft[j + k] : 0;
+            P[j + k] += round * 0.3 + down * 0.35;
           }
         }
       }
@@ -1937,6 +2083,29 @@ const Pieces3D = (() => {
       settle(now, dt);
       inv.copy(g.matrixWorld).invert();
       drape(now);
+      if (move.lined) line();
+    };
+    // for a cape that lies over it: where each ring of the skirt is, and how wide in each direction
+    const ring = new Float32Array(R * 4), wide = new Float32Array(N);
+    const line = () => {
+      for (let r = 0; r < R; r++) {
+        let x = 0, y = 0, z = 0;
+        for (let c = 0; c < C; c++) { const j = (r * C + c) * 3; x += P[j] / C; y += P[j + 1] / C; z += P[j + 2] / C; }
+        ring.set([x, y, z, Math.atan2(P[r * C * 3 + 2] - z, P[r * C * 3] - x)], r * 4);
+        for (let c = 0; c < C; c++) { const j = (r * C + c) * 3; wide[r * C + c] = Math.hypot(P[j] - x, P[j + 2] - z); }
+      }
+    };
+    // moves a point (in the world) out of the skirt
+    move.clear = p => {
+      if (p.y > ring[1]) return;
+      let r = 0;
+      while (r < R - 2 && ring[r * 4 + 5] > p.y) r++;
+      const t = Math.max(0, Math.min(1, (ring[r * 4 + 1] - p.y) / (ring[r * 4 + 1] - ring[r * 4 + 5] || 1))), n = r * 4;
+      const x = p.x - ring[n] - (ring[n + 4] - ring[n]) * t, z = p.z - ring[n + 2] - (ring[n + 6] - ring[n + 2]) * t, l = Math.hypot(x, z);
+      const c = ((Math.atan2(z, x) - ring[n + 3]) / TAU * C + C * 4) % C, c0 = Math.floor(c), c1 = (c0 + 1) % C, m = c - c0;
+      const at0 = wide[r * C + c0] + (wide[r * C + c1] - wide[r * C + c0]) * m, at1 = wide[r * C + C + c0] + (wide[r * C + C + c1] - wide[r * C + C + c0]) * m;
+      const out = (at0 + (at1 - at0) * t) * 1.1 + 0.03;
+      if (l < out && l > 1e-5) { p.x += x * (out / l - 1); p.z += z * (out / l - 1); }
     };
     move();
     return move;
@@ -1948,6 +2117,38 @@ const Pieces3D = (() => {
     for (let i = 0; i < src.length; i += 3) if (!gone(src[i], src[i + 1], src[i + 2])) out.push(src[i], src[i + 1], src[i + 2]);
     geo.setIndex(out);
   }
+
+  // The Vampire Lord's robe keeps its fitted top and belt; below the belt it is cloth.
+  // What the robe and cape cover (thighs, plate armor, the weapons slung on his back) is
+  // not drawn, so it can't poke through.
+  const ROBE_WAIST = 1.2258;
+  function openRobe(gltf) {
+    gltf.scene.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const p = o.geometry.attributes.position;
+      if (/gown/i.test(o.material.name)) {
+        if (!gltf.waist) gltf.waist = [];
+        for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - ROBE_WAIST) < 0.002) gltf.waist.push([p.getX(i), p.getZ(i)]);
+        dropTriangles(o.geometry, (a, b, c) => Math.min(p.getY(a), p.getY(b), p.getY(c)) < ROBE_WAIST - 0.002);
+        return;
+      }
+      const at = o.geometry.attributes.skinIndex, by = o.geometry.attributes.skinWeight, get = ["getX", "getY", "getZ", "getW"];
+      const under = Array.from({ length: p.count }, (_, i) => {
+        const k = get.reduce((m, n) => (by[n](i) > by[m](i) ? n : m));
+        const bone = o.skeleton.bones[at[k](i)].name.replace("mixamorig", "");
+        return /^(Hips|Spine1?|(Left|Right)UpLeg)$|_skirt\d|_horn\d/.test(bone) || (/^(Left|Right)Leg$/.test(bone) && p.getY(i) > 0.45);
+      });
+      dropTriangles(o.geometry, (a, b, c) => under[a] && under[b] && under[c]);
+    });
+  }
+
+  // how far a belt line (points [x, z]) stands out in each direction the cloth is hung
+  const beltOf = line => Array.from({ length: SKIRT_C }, (_, c) => {
+    const a = c / SKIRT_C * Math.PI * 2;
+    let best = null, off = 9;
+    for (const [x, z] of line) { const d = Math.abs(Math.atan2(Math.sin(Math.atan2(z, x) - a), Math.cos(Math.atan2(z, x) - a))); if (d < off) { off = d; best = Math.hypot(x, z); } }
+    return best;
+  });
 
   // The Seraph's gown keeps its fitted bodice and belt; below the belt it is cloth.
   // What the skirt always covers (legs and hip armor) is not drawn, so it can't poke through.
@@ -2044,12 +2245,7 @@ const Pieces3D = (() => {
       const at = gown.skeleton.bones.findIndex(b => b.name === "mixamorigHips"), hip = gown.skeleton.bones[at];
       const sewn = new THREE.Matrix4().multiplyMatrices(gown.skeleton.boneInverses[at], gown.bindMatrix);
       // her belt line, read off the gown in even steps
-      const belt = Array.from({ length: SKIRT_C }, (_, c) => {
-        const a = c / SKIRT_C * Math.PI * 2;
-        let best = null, off = 9;
-        for (const [x, z] of MX.maria.waist) { const d = Math.abs(Math.atan2(Math.sin(Math.atan2(z, x) - a), Math.cos(Math.atan2(z, x) - a))); if (d < off) { off = d; best = Math.hypot(x, z); } }
-        return best;
-      });
+      const belt = beltOf(MX.maria.waist);
       const rows = [], hem = -0.04, top = SERAPH_WAIST + 0.012, n = 13;
       for (let r = 0; r < n; r++) {
         const v = r / (n - 1), y = top + (hem - top) * v, k = Math.min(1, v * 2.2);
