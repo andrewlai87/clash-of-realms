@@ -1243,20 +1243,24 @@ const Battle3D = (() => {
     return def.position.clone().add(new THREE.Vector3(0, (def.userData.height || 1) * 0.55, 0));
   }
 
-  // brief emissive flash on every mesh of the defender
+  // brief emissive flash all over the defender. Parts can share a material, and a second
+  // blow can land before the first flash fades, so each material's own look is kept once.
+  const flashing = new Map();
   function flashHit(def, hex = 0xff2222) {
-    def.traverse(o => {
-      if (o.isMesh && o.material && o.material.emissive) {
-        const orig = o.material.emissive.getHex();
-        const origI = o.material.emissiveIntensity;
-        o.material.emissive.setHex(hex);
-        o.material.emissiveIntensity = 0.9;
-        setTimeout(() => {
-          o.material.emissive.setHex(orig);
-          o.material.emissiveIntensity = origI;
-        }, 180);
-      }
-    });
+    const skins = new Set();
+    def.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.emissive) skins.add(m); });
+    for (const m of skins) {
+      const own = flashing.get(m) || { glow: m.emissive.clone(), k: m.emissiveIntensity };
+      clearTimeout(own.timer);
+      flashing.set(m, own);
+      m.emissive.setHex(hex);
+      m.emissiveIntensity = 0.9;
+      own.timer = setTimeout(() => {
+        m.emissive.copy(own.glow);
+        m.emissiveIntensity = own.k;
+        flashing.delete(m);
+      }, 180);
+    }
   }
 
   async function death(def) {

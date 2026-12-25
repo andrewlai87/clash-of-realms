@@ -3,7 +3,7 @@
 // files. If a character's looks change, make them again under the next number
 // and change it in Pieces.portrait (js/pieces.js) and sw.js: old files are kept by devices.
 const FRAMES = {         // how far back the camera stands, and how high up the figure it looks
-  wp: { back: 2.6, look: 0.6, ticks: 150 }, wn: { back: 3.6, look: 0.62 }, wb: { back: 3.4, look: 0.58 }, wr: { back: 3.7, look: 0.54 }, wq: { back: 3.4, look: 0.55 }, wk: { back: 3.3, look: 0.55, ticks: 200 },
+  wp: { back: 2.6, look: 0.6, ticks: 150 }, wn: { back: 3.6, look: 0.62 }, wb: { back: 3.75, look: 0.69, ticks: 150 }, wr: { back: 3.7, look: 0.54 }, wq: { back: 3.4, look: 0.55 }, wk: { back: 3.3, look: 0.55, ticks: 200 },
   bp: { back: 2.3, look: 0.52 }, bn: { back: 3.6, look: 0.5 }, bb: { back: 3.4, look: 0.55 }, br: { back: 3.4, look: 0.52 }, bq: { back: 3.7, look: 0.56 }, bk: { back: 3.3, look: 0.52, ticks: 200 },
 };
 async function makePortraits(save, version = 1, size = 320) {

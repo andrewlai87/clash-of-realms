@@ -372,7 +372,7 @@ const Pieces3D = (() => {
     }).then(() => got(file, 1));
     const special = {
       wyvern: g => { mountSrc = g; }, phoenix: g => { phxSrc = g; }, props: g => { armsSrc = g; }, shadowmage: g => { mageSrc = g; },
-      ganfaul: g => { MX.ganfaul = g; plainShoulder(g); }, vampire: g => { MX.vampire = g; openRobe(g); }, maria: g => { MX.maria = g; openGown(g); },
+      ganfaul: g => { MX.ganfaul = g; openMage(g); }, vampire: g => { MX.vampire = g; openRobe(g); }, maria: g => { MX.maria = g; openGown(g); },
       wings: g => { prepWings(g); }, nyx: g => { nyxSrc = g; openNyx(g); }, treeman: g => { heavySrc.w = g; }, golem: g => { heavySrc.b = g; },
     };
     const jobs = {
@@ -559,18 +559,47 @@ const Pieces3D = (() => {
       };
     })(),
     ganfaul: (() => {
-      const KEEP = [[0, 0, 200, 252], [0, 252, 196, 600], [664, 0, 842, 170], [366, 8, 472, 128]];
-      const CLOTH = [[842, 0, 1024, 258], [470, 84, 544, 362], [612, 240, 1024, 492], [440, 786, 664, 950], [0, 910, 416, 990], [628, 826, 848, 1024], [186, 344, 362, 462]];
-      const SASH = [[484, 118, 530, 318], [772, 246, 866, 418]];                // the panels down his front and back
+      // [box, how bright the paint there is on average]: what becomes the blue robe
+      const ROBE = [[[20, 268, 197, 600], 105], [[198, 0, 374, 176], 92], [[180, 344, 366, 462], 42], [[440, 786, 664, 950], 52], [[0, 740, 440, 992], 46]];
+      const FACE = [0, 0, 204, 268], HAIR = [[664, 0, 842, 170], [366, 8, 472, 128]], GLOVE = [198, 176, 472, 364], SASH = [366, 385, 640, 612];
+      const gold = l => [96 + l * 1.5, 66 + l * 1.25, 14 + l * 0.5];
       return (x, y, r, g, b, l) => {
-        if (KEEP.some(k => inBox(x, y, k))) return null;
-        const red = ramp(r / (g + 8), 1.35, 1.8), warm = ramp(r - b, 10, 30) * (1 - red);
-        if (red < 0.3 && SASH.some(c => inBox(x, y, c))) return [62 + l * 1.9, 100 + l * 2, 138 + l * 2];
-        const cloth = CLOTH.some(c => inBox(x, y, c)), k = cloth ? 100 + l * 2 : 26 + l * 1.45;
-        const base = cloth ? [k, k * 0.975, k * 0.93] : [k * 0.95, k * 0.985, k * 1.05], blue = [60 + l * 1.5, 105 + l * 1.7, 150 + l * 1.7], hide = [r * 1.5 + 22, g * 1.5 + 18, b * 1.5 + 14];
-        return [0, 1, 2].map(i => base[i] * (1 - red - warm) + blue[i] * red + hide[i] * warm);
+        if (inBox(x, y, FACE)) return [r * 0.95 + 44, g * 1.05 + 36, b * 1.05 + 30];
+        if (HAIR.some(k => inBox(x, y, k))) return [l * 0.95 + 62, l * 0.95 + 62, l * 0.95 + 64];
+        const red = ramp(r / (g + 8), 1.35, 1.8);
+        if (inBox(x, y, SASH) && red > 0.4) return [150 + l * 1.1, 146 + l * 1.1, 136 + l * 1.1];
+        if (inBox(x, y, GLOVE)) { const k = 150 + l * 0.55; return [k, k * 0.98, k * 0.94]; }
+        const robe = ROBE.find(k => inBox(x, y, k[0]));
+        if (robe) {
+          const skin = robe === ROBE[0], k = 0.8 + 0.22 * Math.min(2, l / robe[1]), blue = [32 * k, 54 * k, 130 * k];
+          if (skin) {                                       // the stole down his front
+            const off = Math.abs(x - 105);
+            return off < 20 ? [226 * k, 220 * k, 206 * k] : off < 25 ? [196 * k, 150 * k, 66 * k] : blue;
+          }
+          if (red < 0.05) return blue;
+          // the red piping is gold; the leather between is dyed with the rest
+          const trim = red * ramp(r, 62, 84), thread = gold(l);
+          return [0, 1, 2].map(i => blue[i] * (1 - trim) + thread[i] * trim);
+        }
+        const k = 40 + l * 1.4;
+        return [k, k * 0.99, k];
       };
     })(),
+  };
+  // Touching up a model's paint by hand, before it is dyed.
+  const RETOUCH = {
+    // Half of this wizard's face was a demon's: the human half is mirrored over it.
+    ganfaul: (ctx, img) => {
+      const k = img.width / 1024, copy = (sx, sy, w, h, dx, dy) => ctx.drawImage(img, sx * k, sy * k, w * k, h * k, dx * k, dy * k, w * k, h * k);
+      ctx.save();
+      ctx.translate(202 * k, 0);
+      ctx.scale(-1, 1);
+      copy(0, 66, 101, 202, 0, 66);
+      ctx.restore();
+      ctx.fillStyle = "#b98a72";                       // his ears and what was a horn
+      ctx.fillRect(36 * k, 0, 168 * k, 66 * k);
+      copy(0, 210, 42, 44, 165, 206);                  // and both eyes match
+    },
   };
   const dyed = {};
   function dyeTexture(tex, name) {
@@ -579,6 +608,7 @@ const Pieces3D = (() => {
     c.width = img.width; c.height = img.height;
     const ctx = c.getContext("2d");
     ctx.drawImage(img, 0, 0);
+    if (RETOUCH[name]) RETOUCH[name](ctx, img);
     const d = ctx.getImageData(0, 0, c.width, c.height), px = d.data, k = 1024 / c.width;
     for (let i = 0; i < px.length; i += 4) {
       const n = i >> 2, r = px[i], g = px[i + 1], b = px[i + 2];
@@ -592,32 +622,230 @@ const Pieces3D = (() => {
     return (dyed[name] = out);
   }
 
-  // The Archmage's model wears a horned skull on his shoulder, as one separate run
-  // of triangles. A good wizard has a plain one: every point of the skull is
-  // pressed onto a smooth dome in the same place, so it still moves with his arm,
-  // and takes its picture from the model's own layered silver plate.
-  function plainShoulder(gltf) {
-    const mid = new THREE.Vector3(0.232, 1.74, -0.03), size = new THREE.Vector3(0.165, 0.118, 0.145);
-    const out = new THREE.Vector3(0.66, 0.72, 0.21).normalize();
-    const along = new THREE.Vector3(0, 0, 1).cross(out).normalize(), across = out.clone().cross(along);
-    const flat = 0.6;                    // how far it bulges outward, against a full dome
-    const v = new THREE.Vector3(), n = new THREE.Vector3();
-    gltf.scene.traverse(o => {
-      const ix = o.isMesh && o.geometry.index;
-      if (!ix || ix.count !== 41397) return;
-      const { position, normal, uv } = o.geometry.attributes;
-      for (const i of new Set(ix.array.subarray(7899, 9918))) {
-        v.fromBufferAttribute(position, i).sub(mid).divide(size).normalize();
-        uv.setXY(i, (143 + v.dot(across) * 104) / 1024, (656 - v.dot(along) * 32) / 1024);
-        n.copy(v).divide(size);
-        n.addScaledVector(out, n.dot(out) * (1 / flat - 1)).normalize();
-        v.multiply(size);
-        v.addScaledVector(out, v.dot(out) * (flat - 1)).add(mid);
-        position.setXYZ(i, v.x, v.y, v.z);
-        normal.setXYZ(i, n.x, n.y, n.z);
-      }
-      position.needsUpdate = normal.needsUpdate = uv.needsUpdate = true;
+  // The Archmage's model is a warlock in armor. A good bishop wears vestments: the
+  // armor, spikes, pouches and split skirt are taken away, along with whatever of him
+  // the new robe always covers (so it can't poke through), and a mantle and wide sleeves
+  // are sewn to his body in their place. The hat and the robe's skirt come later.
+  const VEST = { blue: [0.017, 0.045, 0.27], white: [0.72, 0.69, 0.62], gold: [0.62, 0.36, 0.07] };       // as light, not as paint
+  const MAGE_WAIST = 1.3;
+  function openMage(gltf) {
+    const KEEP = [[250, 1458], [4678, 5644], [6201, 6274], [6335, 7847], [7876, 8676]];      // the parts of the model that stay
+    let man = null;
+    gltf.scene.traverse(o => { if (o.isSkinnedMesh && o.geometry.attributes.position.count === 8742) man = o; });
+    if (!man) return;
+    const { position: p, skinIndex: at, skinWeight: by } = man.geometry.attributes, get = ["getX", "getY", "getZ", "getW"];
+    const main = Array.from({ length: p.count }, (_, i) => man.skeleton.bones[at[get.reduce((m, n) => (by[n](i) > by[m](i) ? n : m))](i)].name.replace("mixamorig", ""));
+    // one hand was a demon's: its claws are drawn in to a gloved man's fingertips
+    const joint = new THREE.Vector3(), toe = new THREE.Vector3(), inv = new THREE.Matrix4().copy(man.bindMatrix).invert();
+    man.skeleton.bones.forEach((b, n) => {
+      if (!/LeftHand(Thumb|Index|Middle|Ring|Pinky)3$/.test(b.name)) return;
+      joint.setFromMatrixPosition(new THREE.Matrix4().copy(man.skeleton.boneInverses[n]).invert()).applyMatrix4(inv);
+      main.forEach((bone, i) => {
+        if ("mixamorig" + bone !== b.name) return;
+        toe.fromBufferAttribute(p, i).sub(joint);
+        toe.x *= 0.42; toe.y *= 0.8; toe.z *= /Thumb/.test(bone) ? 0.6 : 0.8;
+        toe.add(joint);
+        p.setXYZ(i, toe.x, toe.y, toe.z);
+      });
     });
+    gltf.waist = [];
+    const body = [];                       // his bare figure, which the mantle is fitted over
+    for (let i = 0; i < p.count; i++) {
+      if (!(i >= 6335 && i <= 8221) && !(i >= 250 && i <= 1458)) continue;
+      if (/^(Hips|Spine)$/.test(main[i]) && Math.abs(p.getY(i) - MAGE_WAIST) < 0.045) gltf.waist.push([p.getX(i), p.getZ(i)]);
+      if (/^(Spine[12]?|Neck|(Left|Right)(Shoulder|Arm|ForeArm))$/.test(main[i])) body.push(i);
+    }
+    const off = main.map((_, i) => !KEEP.some(([a, b]) => i >= a && i <= b));
+    dropTriangles(man.geometry, (a, b, c) => off[a] || off[b] || off[c]);
+
+    // ---- sewing: sheets of cloth that move with whatever part of him lies under them ----
+    const pos = [], col = [], idx = [], si = [], sw = [];
+    const B = body.map(i => [p.getX(i), p.getY(i), p.getZ(i)]), over = B.slice(), bones = man.skeleton.bones.length;
+    const sew = (rows, cols, shape, hue, fit, ring) => {
+      const P = [], wrap = c => (c + cols) % cols;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) P.push(shape(r / (rows - 1), c / cols * Math.PI * 2));
+      if (fit) {
+        // lay it over him: wherever he stands out past the cloth, it is let out
+        const N = P.map((q, k) => {
+          const r = Math.floor(k / cols), c = k % cols, a = P[r * cols + wrap(c - 1)], b = P[r * cols + wrap(c + 1)], u = P[Math.max(0, r - 1) * cols + c], d = P[Math.min(rows - 1, r + 1) * cols + c];
+          const e = [0, 1, 2].map(n => b[n] - a[n]), f = [0, 1, 2].map(n => d[n] - u[n]);
+          const x = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...x) || 1;
+          return x.map(n => n / l);
+        });
+        let out = P.map((q, k) => {
+          let most = 0;
+          for (const b of over) {
+            const x = b[0] - q[0], y = b[1] - q[1], z = b[2] - q[2], h = x * N[k][0] + y * N[k][1] + z * N[k][2];
+            if (h + fit > most && h < 0.09 && x * x + y * y + z * z - h * h < 0.0016) most = h + fit;
+          }
+          return most;
+        });
+        for (let n = 0; n < 3; n++) out = out.map((h, k) => { const r = Math.floor(k / cols), c = k % cols; return Math.max(h * 0.9, (out[r * cols + wrap(c - 1)] + out[r * cols + wrap(c + 1)] + out[Math.max(0, r - 1) * cols + c] + out[Math.min(rows - 1, r + 1) * cols + c]) / 4); });
+        P.forEach((q, k) => { for (let n = 0; n < 3; n++) q[n] += N[k][n] * out[k]; });
+      }
+      let W = P.map(q => {
+        const near = [], w = new Float32Array(bones);                // the ten nearest points of his body
+        for (let k = 0; k < B.length; k++) {
+          const b = B[k], x = b[0] - q[0], y = b[1] - q[1], z = b[2] - q[2], d = x * x + y * y + z * z;
+          if (near.length === 10 && d >= near[9][0]) continue;
+          let n = near.length === 10 ? 9 : near.length;
+          for (; n && near[n - 1][0] > d; n--) near[n] = near[n - 1];
+          near[n] = [d, body[k]];
+        }
+        for (const [d, i] of near) for (const n of get) w[at[n](i)] += by[n](i) / (0.0004 + d);
+        const all = w.reduce((a, b) => a + b, 0);
+        return w.map(x => x / all);
+      });
+      for (let n = 0; n < 4; n++) W = W.map((w, k) => {
+        const r = Math.floor(k / cols), c = k % cols, a = W[r * cols + wrap(c - 1)], b = W[r * cols + wrap(c + 1)], u = W[Math.max(0, r - 1) * cols + c], d = W[Math.min(rows - 1, r + 1) * cols + c];
+        return w.map((x, i) => (x * 2 + a[i] + b[i] + u[i] + d[i]) / 6);
+      });
+      // each strip between two rows has one hue; where the hue changes, the row is laid twice
+      let last = null, from = 0;
+      const lay = (r, h) => {
+        const start = pos.length / 3;
+        for (let c = 0; c < cols; c++) {
+          const k = r * cols + c, top = Array.from(W[k], (w, i) => [w, i]).sort((a, b) => b[0] - a[0]).slice(0, 4), all = top.reduce((n, t) => n + t[0], 0);
+          pos.push(...P[k]); col.push(...h);
+          si.push(...top.map(t => t[1])); sw.push(...top.map(t => t[0] / all));
+        }
+        return start;
+      };
+      for (let r = 0; r + 1 < rows; r++) {
+        const h = hue(r);
+        if (h !== last) from = lay(r, h);
+        const to = lay(r + 1, h);
+        for (let c = 0; c < cols; c++) { const d = wrap(c + 1); idx.push(from + c, to + c, from + d, from + d, to + c, to + d); }
+        last = h; from = to;
+      }
+    };
+    // wide sleeves, closed round the upper arm and open at the wrist
+    for (const s of [1, -1]) sew(11, 28, (t, a) => {
+      const w = 0.084 + 0.062 * Math.pow(t, 2.2), f = 1 + 0.05 * t * Math.sin(a * 7 + s);
+      return [s * (0.3 + 0.42 * t), 1.628 - 0.022 * t * t + Math.cos(a * s) * w * f, 0.002 + Math.sin(a * s) * w * f * 0.95];
+    }, r => (r === 9 ? VEST.gold : r === 8 ? VEST.white : VEST.blue), 0.016);
+    for (let n = 0; n < pos.length; n += 3) over.push(pos.slice(n, n + 3));                 // (the mantle lies over the sleeves)
+    // the mantle: from his collar over the shoulders, lower in front and behind than on the arms
+    const bend = (a, b, c, t) => a * (1 - t) * (1 - t) + 2 * b * t * (1 - t) + c * t * t;
+    sew(15, 64, (t, a) => {
+      const x = Math.cos(a), z = Math.sin(a), side = Math.pow(Math.abs(x), 2.4), deep = z > 0 ? 0.235 : 0.27;
+      const fold = 0.009 * t * t * (Math.sin(a * 13 + 0.6 * Math.sin(a * 3)) + 0.5 * Math.sin(a * 21 + 1));
+      return [x * (bend(0.078, 0.25, 0.4, t) + fold), bend(1.80, 1.775, 1.41 + 0.275 * side, t), -0.012 + z * (bend(0.085, deep, deep + 0.012, t) + fold)];
+    }, r => (r === 0 || r === 13 ? VEST.gold : VEST.white), 0.014);
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(idx);
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4));
+    geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4));
+    geo.computeVertexNormals();
+    const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide });
+    cloth.name = "Vestment";
+    const worn = new THREE.SkinnedMesh(geo, cloth);
+    worn.name = "Vestments";
+    man.parent.add(worn);
+    worn.position.copy(man.position); worn.quaternion.copy(man.quaternion); worn.scale.copy(man.scale);
+    worn.bind(man.skeleton, man.bindMatrix);
+  }
+
+  // The bishop's hat: a tall mitre, two stiff white shields that rise to a point in front
+  // and behind with a fold between them, bordered and banded in gold, and two ribbons
+  // down his back. In the model's own units, standing on y = 0.
+  function makeMitre() {
+    const hat = new THREE.Group(), W = 0.118, D = 0.145, LOW = 0.2, HIGH = 0.44, N = 72, ROWS = 12;
+    const tall = x => HIGH - (HIGH - LOW) * Math.pow(Math.min(1, Math.abs(x)), 1.35);
+    const wall = (a, t) => {                                             // a round his head, t from brow to edge
+      const x = Math.cos(a), z = Math.sin(a), y = tall(x) * t, k = y / HIGH, belly = 1 + 0.13 * Math.sin(Math.min(1, k * 1.5) * Math.PI);
+      return [x * W * belly, y, z * D * (belly - 0.62 * k * k)];
+    };
+    const pos = [], uv = [], idx = [];
+    const put = (q, u, v) => { pos.push(...q); uv.push(u, v); return pos.length / 3 - 1; };
+    for (let r = 0; r <= ROWS; r++) for (let c = 0; c <= N; c++) {
+      const q = wall(c / N * Math.PI * 2, r / ROWS);
+      put(q, 0.5 + q[0] / (W * 2.4), q[1] / HIGH);
+      if (r < ROWS && c < N) { const k = r * (N + 1) + c; idx.push(k, k + N + 1, k + 1, k + 1, k + N + 1, k + N + 2); }
+    }
+    // the fold between the two points: it dips in the middle
+    const half = N / 2, first = pos.length / 3;
+    for (let c = 0; c <= half; c++) for (let n = 0; n <= 6; n++) {
+      const f = wall(c / N * Math.PI * 2, 1), b = wall(-c / N * Math.PI * 2, 1), t = n / 6;
+      put([f[0], f[1] - 0.55 * (f[1] - LOW * 0.8) * Math.sin(t * Math.PI), f[2] + (b[2] - f[2]) * t], 0.27, 0.4);
+      if (c < half && n < 6) { const k = first + c * 7 + n; idx.push(k, k + 1, k + 7, k + 1, k + 8, k + 7); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(idx);
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.computeVertexNormals();
+    hat.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: mitreCloth(), roughness: 0.62, side: THREE.DoubleSide })));
+    const gold = new THREE.MeshStandardMaterial({ color: 0xdca63a, roughness: 0.38, metalness: 0.7 });
+    const path = f => new THREE.CatmullRomCurve3(Array.from({ length: N }, (_, c) => new THREE.Vector3(...f(c / N * Math.PI * 2))), true);
+    hat.add(new THREE.Mesh(new THREE.TubeGeometry(path(a => wall(a, 1)), 96, 0.0065, 6, true), gold));      // gold cord along the edges
+    for (const y of [0.0, 0.17]) hat.add(new THREE.Mesh(new THREE.TubeGeometry(path(a => { const q = wall(a, y * HIGH / tall(Math.cos(a))); q[0] *= 1.02; q[2] *= 1.02; return q; }), 72, 0.006, 6, true), gold));
+    const gem = new THREE.MeshStandardMaterial({ color: 0x1747d8, roughness: 0.12, metalness: 0.1, emissive: 0x0a2a9a, emissiveIntensity: 0.6 });
+    for (const s of [1, -1]) {
+      const q = wall(s * Math.PI / 2, 0.52), set = add(hat, sph(0.021, 12), gold, 0, q[1], q[2]), stone = add(hat, sph(0.016, 12), gem, 0, q[1], q[2] + s * 0.009);
+      set.scale.set(1, 1.35, 0.4); stone.scale.set(1, 1.4, 0.6);
+      add(hat, new THREE.OctahedronGeometry(0.017), gold, 0, HIGH + 0.014, wall(s * Math.PI / 2, 1)[2]).scale.y = 1.5;
+    }
+    hat.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    return Gfx3D.fuse(hat);
+  }
+  // white silk embroidered in gold: a broad band at the brow, a stripe up to the point
+  let mitreSilk = null;
+  function mitreCloth() {
+    if (mitreSilk) return mitreSilk;
+    const S = 256, c = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = c.height = S;
+    g.fillStyle = "#f1ece0"; g.fillRect(0, 0, S, S);
+    g.fillStyle = "#cf9a34";
+    g.fillRect(0, S * 0.83, S, S * 0.17);
+    g.fillRect(S * 0.43, 0, S * 0.14, S);
+    g.fillStyle = "#f7e2a4";
+    for (let i = 0; i < 16; i++) { g.beginPath(); g.arc((i + 0.5) * S / 16, S * 0.915, 4.2, 0, 7); g.fill(); }
+    for (let i = 0; i < 11; i++) { g.beginPath(); g.arc(S * 0.5, (i + 0.5) * S * 0.83 / 11, 4.2, 0, 7); g.fill(); }
+    g.fillStyle = "#cf9a34";
+    for (const s of [-1, 1]) for (const [y, r] of [[0.67, 11], [0.45, 8]]) for (let k = 0; k < 4; k++) {          // a small gold flower either side
+      g.beginPath(); g.ellipse(S * (0.5 + s * 0.17) + Math.cos(k * 1.571) * r * 0.6, S * y + Math.sin(k * 1.571) * r * 0.6, r * 0.62, r * 0.3, k * 1.571, 0, 7); g.fill();
+    }
+    mitreSilk = new THREE.CanvasTexture(c);
+    mitreSilk.encoding = THREE.sRGBEncoding;
+    mitreSilk.anisotropy = 4;
+    return mitreSilk;
+  }
+
+  // His staff: a white rod ringed with gold that ends in a great golden crook, curled
+  // round a light. In hand units (about a centimetre), the grip at the origin.
+  const CROOK = 134;                          // where the light burns
+  function makeCrozier() {
+    const g = new THREE.Group();
+    const rod = new THREE.MeshStandardMaterial({ color: 0xe9e2d2, roughness: 0.5 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xe0a93a, roughness: 0.34, metalness: 0.75 });
+    add(g, cyl(2.1, 2.3, 150, 10), rod, 0, 22, 0);
+    for (const y of [-52, -14, 40, 70]) add(g, cyl(3, 3, 3, 12), gold, 0, y, 0);
+    add(g, cone(2.6, 9, 10), gold, 0, -57, 0, Math.PI);
+    const knop = add(g, sph(6.4, 14), gold, 0, 97, 0);
+    knop.scale.y = 0.8;
+    add(g, cyl(4.6, 3, 6, 12), gold, 0, 104, 0);
+    // the crook leans out from the rod, sweeps up and over, and curls in on itself
+    const pts = [[0, 104], [6, 110], [15, 114]];
+    for (let i = 0; i <= 26; i++) { const t = i / 26, a = -0.72 + t * 7.6, r = 24.5 * (1 - 0.62 * Math.pow(t, 1.25)); pts.push([Math.cos(a) * r, CROOK + Math.sin(a) * r]); }
+    const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, 0))), LONG = 130, ROUND = 8;
+    const tube = new THREE.TubeGeometry(curve, LONG, 1, ROUND, false), tp = tube.attributes.position, mid = new THREE.Vector3();
+    for (let i = 0; i <= LONG; i++) {                          // stout at the rod, tapering to the tip
+      const r = 3.6 - 2.1 * Math.pow(i / LONG, 1.4);
+      curve.getPointAt(i / LONG, mid);
+      for (let k = 0; k <= ROUND; k++) { const n = i * (ROUND + 1) + k; tp.setXYZ(n, mid.x + (tp.getX(n) - mid.x) * r, mid.y + (tp.getY(n) - mid.y) * r, (tp.getZ(n) - mid.z) * r * 1.15); }
+    }
+    const curl = new THREE.Mesh(tube, gold);
+    curl.castShadow = true;
+    g.add(curl);
+    // beads along the outside of the curl
+    for (const a of [-0.35, 0.35, 1.05, 1.75, 2.45, 3.1]) {
+      const r = 28 - (a + 0.72) * 1.7;
+      add(g, sph(2.7, 10), gold, Math.cos(a) * r, CROOK + Math.sin(a) * r, 0);
+    }
+    return Gfx3D.fuse(g);
   }
 
   // The disc a piece stands on, so the two armies read at a glance: ivory with a
@@ -1076,7 +1304,7 @@ const Pieces3D = (() => {
     w: {
       k: { model: "paladin", h: 1.42, crown: true, royal: true, metal: 0.4, rough: 0.34, tint: 1, soles: [0.05, -0.002, -0.035] },
       q: { model: "maria", h: 1.32, seraph: true },
-      b: { model: "ganfaul", h: 1.25, dye: true, metal: 0.25, rough: 0.6, tint: 1.25, prop: "staff", archmage: true },
+      b: { model: "ganfaul", h: 1.25, dye: true, metal: 0.25, rough: 0.6, tint: 1.25, prop: "crozier", archmage: true },
       p: { model: "castleguard", h: 0.904, dye: true, metal: 0.25, rough: 0.68, tint: 1.25, arms: true, shieldOut: 9, halberd: true, soles: [0.051, -0.0286, -0.037] },
     },
     b: {
@@ -1116,6 +1344,7 @@ const Pieces3D = (() => {
   // simple hand props for characters that ship empty-handed (sizes in the
   // rig's own centimetre space; the grip runs along the prop's Y axis)
   function makeProp(kind, color) {
+    if (kind === "crozier") return makeCrozier();
     const P = palette(color), g = new THREE.Group();
     if (kind === "sword") {
       add(g, cyl(1.5, 1.5, 15, 8), mat(0x3a2a1c), 0, 0, 0);
@@ -1315,6 +1544,7 @@ const Pieces3D = (() => {
         o.receiveShadow = true;
         o.frustumCulled = false;
         o.material = o.material.clone();
+        if (o.material.name === "Vestment") return;
         if (cfg.metal != null) { o.material.metalness = cfg.metal; o.material.roughness = cfg.rough; }
         if (cfg.royal && o.material.map && o.material.map.image) o.material.map = royalTexture(o.material.map);
         if (cfg.dye && o.material.map && o.material.map.image) o.material.map = dyeTexture(o.material.map, cfg.dye === true ? cfg.model : cfg.dye);
@@ -1774,11 +2004,11 @@ const Pieces3D = (() => {
     };
   }
 
-  // Ivory's bishop: an archmage of light. He hovers inside a turning ring of
-  // runes with crystals in orbit, his staff blazes, and he travels as a
-  // bolt of lightning instead of walking.
+  // Ivory's bishop: an archmage of light, in a tall white mitre and a royal blue robe
+  // to the ground. He hovers inside a turning ring of runes with crystals in orbit, his
+  // crook blazes, and he travels as a bolt of lightning instead of walking.
   function makeArchmage(g, char, hipLen, h) {
-    const hex = 0x7fc8ff, lift = 0.18;
+    const hex = 0x7fc8ff, lift = 0.11;
     const glow = (k, op) => new THREE.MeshBasicMaterial({
       color: new THREE.Color(hex).multiplyScalar(k), transparent: true, opacity: op,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
@@ -1810,17 +2040,31 @@ const Pieces3D = (() => {
     const staff = char.userData.propObj;
     let flare = null;
     if (staff) {
-      flare = new THREE.Mesh(new THREE.IcosahedronGeometry(11, 1), glow(3.5, 0.7));
-      flare.position.set(0, 121, 0);
+      flare = new THREE.Mesh(new THREE.IcosahedronGeometry(8.5, 2), glow(3, 0.8));
+      flare.position.set(0, CROOK, 0);
       staff.add(flare);
       g.userData.castFrom = flare;          // spells leave from the staff head
-      // hold the staff upright whatever the hand is doing
-      const hq = new THREE.Quaternion();
-      g.userData.postAnimate = () => {
-        hand.getWorldQuaternion(hq);
-        staff.quaternion.copy(hq.invert());
-      };
     }
+    const head = char.getObjectByName("mixamorigHead");
+    if (head) {
+      const hat = makeMitre();
+      hat.scale.setScalar(hipLen / 1.201);                                // the model's metres, in the bones' units
+      hat.position.set(0, hipLen * 0.118, hipLen * 0.0);
+      hat.rotation.x = -0.12;
+      head.add(hat);
+    }
+    const robe = hangVestment(g, char, h);
+    // hold the staff upright, its crook across his front, whatever the hand is doing; and
+    // let his legs hang straight inside the robe instead of following a fighter's stance
+    const hq = new THREE.Quaternion(), gq = new THREE.Quaternion(), legRest = char.userData.legRest || [];
+    g.userData.postAnimate = () => {
+      for (const [bn, q] of legRest) bn.quaternion.copy(q);
+      if (staff) {
+        hand.getWorldQuaternion(hq);
+        staff.quaternion.copy(hq.invert()).multiply(g.getWorldQuaternion(gq));
+      }
+      if (robe) robe();
+    };
     g.userData.teleport = true;
     g.userData.teleportStyle = "lightning";
     g.userData.flameColor = hex;
@@ -1838,6 +2082,38 @@ const Pieces3D = (() => {
       });
       if (flare) flare.scale.setScalar(0.85 + Math.sin(s * 8) * 0.18);
     };
+  }
+
+  // The robe below his belt: cloth to the ground, a white stole edged in gold down the front and back.
+  function hangVestment(g, char, h) {
+    let man = null;
+    char.traverse(o => { if (o.isSkinnedMesh && o.material.name === "Vestment") man = o; });
+    if (!man || !MX.ganfaul.waist.length) return null;
+    const at = man.skeleton.bones.findIndex(b => b.name === "mixamorigHips"), hip = man.skeleton.bones[at];
+    const sewn = new THREE.Matrix4().multiplyMatrices(man.skeleton.boneInverses[at], man.bindMatrix);
+    // the widest he is in each direction, so the belt goes round him
+    const belt = Array.from({ length: SKIRT_C }, (_, c) => {
+      const a = c / SKIRT_C * Math.PI * 2;
+      return Math.max(0.15, ...MX.ganfaul.waist.filter(([x, z]) => Math.cos(Math.atan2(z, x) - a) > 0.96).map(([x, z]) => Math.hypot(x, z)));
+    });
+    const rows = [], top = MAGE_WAIST + 0.02, hem = 0.05, n = 14;
+    for (let r = 0; r < n; r++) {
+      const v = r / (n - 1), k = Math.min(1, v * 2.4);
+      rows.push({ x: 0, z: -0.01 * v, y: top + (hem - top) * v, r: belt.map(b => (b + (0.2 - b) * k) * (v ? 1.09 : 1.05) + 0.235 * Math.pow(v, 0.95)) });
+    }
+    const cloth = ([r, g, b], rough, metal) => { const m = new THREE.MeshStandardMaterial({ roughness: rough, metalness: metal }); m.color.setRGB(r, g, b); return m; };
+    // it turns with his hips but always hangs straight down
+    const hang = new THREE.Object3D();
+    return makeSkirt(g, {
+      rows, fitted: 1, hang, sway: h * 0.3, pleats: 12, depth: 0.105, sash: 1, hem: 2,
+      cloth: cloth(VEST.blue, 0.72, 0), trim: cloth(VEST.gold, 0.5, 0.35), panel: cloth(VEST.white, 0.7, 0),
+      bands: [[24, 25], [35, 36], [84, 85], [95, 96]], panels: [[25, 35], [85, 95]],
+      pin: m => {
+        hip.updateWorldMatrix(true, false);
+        m.multiplyMatrices(hip.matrixWorld, sewn);
+        hang.rotation.y = Math.atan2(m.elements[8], m.elements[10]);
+      },
+    });
   }
 
   // ================= the queens' skirts: real cloth =================
@@ -1900,7 +2176,7 @@ const Pieces3D = (() => {
     }
     const idx = [], geo = new THREE.BufferGeometry();
     const strip = (a, b) => { for (let v = a; v < b; v++) for (let u = 0; u < U; u++) { const p = v * U + u, q = v * U + (u + 1) % U; idx.push(p, q, p + U, q, q + U, p + U); } };
-    const mats = [opts.cloth, opts.trim], cut = opts.sash || 0;
+    const mats = [opts.cloth, opts.trim].concat(opts.panel || []), cut = opts.sash || 0;
     if (cut) strip(0, cut);
     strip(V - 1 - (opts.hem || 1), V - 1);
     const trimmed = idx.length;
@@ -1908,12 +2184,14 @@ const Pieces3D = (() => {
     if (opts.bands) {
       // strips of trim down its length: [from, to] in steps round the skirt
       const banded = t => { const u = Math.min(...[0, 1, 2].map(k => idx[t + k] % U)); return opts.bands.some(([a, b]) => u >= a && u < b); };
-      const plain = [], band = [];
-      for (let t = trimmed; t < idx.length; t += 3) (banded(t) ? band : plain).push(idx[t], idx[t + 1], idx[t + 2]);
+      const panelled = t => { const u = Math.min(...[0, 1, 2].map(k => idx[t + k] % U)); return opts.panels && opts.panels.some(([a, b]) => u >= a && u < b); };
+      const plain = [], band = [], panel = [];             // panels: the same, in a cloth of their own
+      for (let t = trimmed; t < idx.length; t += 3) (banded(t) ? band : panelled(t) ? panel : plain).push(idx[t], idx[t + 1], idx[t + 2]);
       idx.length = trimmed;
-      idx.push(...band, ...plain);
+      idx.push(...band, ...plain, ...panel);
       geo.addGroup(0, trimmed + band.length, 1);
       geo.addGroup(trimmed + band.length, plain.length, 0);
+      if (panel.length) geo.addGroup(trimmed + band.length + plain.length, panel.length, 2);
     } else {
       geo.addGroup(0, trimmed, 1);
       geo.addGroup(trimmed, idx.length - trimmed, 0);
