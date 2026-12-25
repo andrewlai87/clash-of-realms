@@ -8,6 +8,7 @@
  *
  *   Starlight3D.weave(g)              lets a figure dissolve (once, when it is built)
  *   Starlight3D.cut(g, y, way)        what shows of it: way 1 above height y, -1 below, 0 all of it
+ *   Starlight3D.kindle(g)             its edge burns, instead of shining like stars
  *   Starlight3D.travel(opts)          the lights set out; then at(t) every frame, and arrive()
  *   Starlight3D.gather(lead, opts)    light streams into the crook
  *   Starlight3D.loose(opts)           the lightning
@@ -25,18 +26,20 @@ const Starlight3D = (() => {
   // Every figure's materials know how to dissolve, so that nothing has to be prepared in the
   // middle of a game. uStar: x the height it has reached, y which side of it still shows
   // (1 above, -1 below, 0 all of it).
+  // uEdge: the light along the edge, and how far ahead of it the figure is charred.
 
-  const WHOLE = { value: new THREE.Vector2(0, 0) };
+  const STARS = [0.75, 1.5, 2.6, 0], EMBERS = [3.4, 0.85, 0.1, 1];
+  const threads = () => ({ cut: { value: new THREE.Vector2(0, 0) }, edge: { value: new THREE.Vector4(...STARS) } }), WHOLE = threads();
 
   function dissolves(m, star) {
     const before = m.userData.sewn || (m.userData.sewn = { compile: m.onBeforeCompile, key: m.customProgramCacheKey });
     m.onBeforeCompile = (s, r) => {
       before.compile.call(m, s, r);
-      s.uniforms.uStar = star;
+      s.uniforms.uStar = star.cut; s.uniforms.uEdge = star.edge;
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vStar;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvStar = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-          uniform vec2 uStar; varying vec3 vStar;
+          uniform vec2 uStar; uniform vec4 uEdge; varying vec3 vStar;
           float starGrain(vec3 p) {
             vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             vec4 h = vec4(0.0, 57.0, 113.0, 170.0) + dot(i, vec3(1.0, 57.0, 113.0));
@@ -44,13 +47,13 @@ const Starlight3D = (() => {
             return mix(mix(a.x, a.y, f.y), mix(a.z, a.w, f.y), f.z);
           }`)
         .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
-          float starEdge = 0.0;
+          float starEdge = 0.0, starChar = 0.0;
           if (uStar.y != 0.0) {
             float e = (vStar.y - uStar.x) * uStar.y + (starGrain(vStar * 34.0) - 0.5) * 0.17;
             if (e < 0.0) discard;
-            starEdge = exp(-e * 26.0);
+            starEdge = exp(-e * 26.0); starChar = exp(-e * 6.0) * uEdge.w;
           }`)
-        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.75, 1.5, 2.6) * starEdge;");
+        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ndiffuseColor.rgb *= 1.0 - 0.94 * starChar; totalEmissiveRadiance = totalEmissiveRadiance * (1.0 - starChar) + uEdge.rgb * starEdge;");
     };
     m.customProgramCacheKey = () => (before.key ? before.key.call(m) : "") + " starlight";
     m.needsUpdate = true;
@@ -66,7 +69,7 @@ const Starlight3D = (() => {
   // Gives a figure threads of its own (others wear the same materials), so it can come apart by itself.
   function unpick(g) {
     if (g.userData.threads) return g.userData.threads;
-    const star = { value: new THREE.Vector2(0, 0) }, mine = new Map(), cloth = [], lights = [];
+    const star = threads(), mine = new Map(), cloth = [], lights = [];
     const own = m => {
       if (!m.isMeshStandardMaterial) return m;
       if (!mine.has(m)) {
@@ -89,9 +92,10 @@ const Starlight3D = (() => {
   // while it is coming apart the soft-shading pass must not take it for something whole
   function loosen(g, on) { for (const c of unpick(g).cloth) if (on) c.o.layers.set(1); else c.o.layers.mask = c.layers; }
   function shadow(g, on) { for (const c of unpick(g).cloth) c.o.castShadow = on && c.casts; }
-  function cut(g, y, way) { unpick(g).star.value.set(y, way); }
+  function cut(g, y, way) { unpick(g).star.cut.value.set(y, way); }
+  function kindle(g) { unpick(g).star.edge.value.set(...EMBERS); }           // it burns away, instead of turning to starlight
   // the glowing parts of a figure go out for good as the cut passes them (on a layer nobody looks at)
-  function douse(g, y) { const v = new THREE.Vector3(); for (const o of unpick(g).lights) if (o.getWorldPosition(v).y < y) o.layers.set(9); }
+  function douse(g, y, way = 1) { const v = new THREE.Vector3(); for (const o of unpick(g).lights) if ((y - o.getWorldPosition(v).y) * way > 0) o.layers.set(9); }
 
   // ---------- the lights ----------
 
@@ -338,5 +342,5 @@ const Starlight3D = (() => {
     show();
   }
 
-  return { weave, unpick, loosen, shadow, cut, douse, build, ready, travel, at, arrive, gather, loose, unmake, stop };
+  return { weave, unpick, loosen, shadow, cut, kindle, douse, build, ready, travel, at, arrive, gather, loose, unmake, stop };
 })();

@@ -824,25 +824,30 @@ const Board3D = (() => {
     if (parts.armL) parts.armL.rotation.set(0, 0, 0);
   }
 
-  // The Archmage travels as starlight. He comes apart into lights from the hem up; they
-  // stream along his diagonal; a new circle opens, and he forms again inside it.
-  async function starTravel(g, tx, tz) {
+  // The bishops travel by magic: the Archmage as starlight, the Pyromancer as flame. He comes
+  // apart from the hem up, streams along his diagonal, and forms again on the new square.
+  const WAYS = {
+    starlight: { magic: () => Starlight3D, sound: s => Sound.starlight(s), light: 0x9fd4ff },
+    flame: { magic: () => Pyre3D, sound: s => Sound.flameTravel(s), light: 0xff8a30 },
+  };
+  async function magicTravel(g, tx, tz) {
     const U = g.userData, from = g.position.clone(), to = new THREE.Vector3(tx, 0, tz), dist = from.distanceTo(to);
     const WAKE = 0.1, PART = 0.28, FLY = 0.32 + dist * 0.026, LAST = PART + FLY + 0.03, tall = (U.height || 1.2) + 0.5;
     const staff = new THREE.Vector3();
     if (U.castFrom) U.castFrom.getWorldPosition(staff).sub(from).sub(scene.position);
-    const light = glow(0x9fd4ff, 0, 5), c = U.star;
+    const way = WAYS[U.teleport], magic = way.magic(), light = glow(way.light, 0, 5), c = U.star;
     const level = t => -0.1 + (tall + 0.2) * Math.max(0, Math.min(1, t / PART));
     let gone = false;
-    Sound.starlight(LAST);
-    Starlight3D.travel({ from, to, tall, staff, part: PART, fly: FLY });
+    way.sound(LAST);
+    magic.travel({ from, to, tall, staff, part: PART, fly: FLY });
+    if (U.teleport === "flame") Starlight3D.kindle(g);
     Starlight3D.loosen(g, true);
     scene.add(light);
     await Tween.to({ t: 0 }, { t: 1 }, {
       duration: (WAKE + LAST) * 1000, easing: "linear",
       onUpdate: v => {
         const t = v * (WAKE + LAST) - WAKE, u = Math.max(0, Math.min(1, (t - PART * 0.5) / FLY)), e = u * u * (3 - 2 * u);
-        Starlight3D.at(t);
+        magic.at(t);
         light.position.lerpVectors(from, to, e).y = 0.55;
         light.intensity = 3.2 * Math.min(1, (t + WAKE) / 0.2, (LAST - t) / 0.16);
         c.charge = Math.max(0, t < PART ? Math.min(1, (t + WAKE) / WAKE) : (LAST - t) / (LAST - PART));
@@ -858,57 +863,8 @@ const Board3D = (() => {
     Starlight3D.shadow(g, true);
     scene.remove(light);
     Starlight3D.loosen(g, false);
-    Starlight3D.arrive();
+    magic.arrive();
     g.position.set(tx, 0, tz);
-  }
-
-  // vanish in a burst of flame, streak to the target, and reappear there
-  async function teleportToPos(g, tx, tz) {
-    if (g.userData.teleportStyle === "starlight") return starTravel(g, tx, tz);
-    const hex = g.userData.flameColor || 0xff6a1a;
-    const from = g.position.clone(), to = new THREE.Vector3(tx, 0, tz);
-    const mid = h => new THREE.Vector3(0, h, 0);
-    Sound.fire();
-    spawnBurst(from.clone().add(mid(0.6)), hex, 18, 2.6);
-    dustRing(from, hex);
-    await Tween.to(g.scale, { x: 0.02, y: 1.5, z: 0.02 }, { duration: 200, easing: "in" });
-    g.visible = false;
-    // a comet of fire along the path
-    const glow = k => new THREE.MeshBasicMaterial({
-      color: new THREE.Color(hex).multiplyScalar(k), transparent: true,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const comet = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), glow(5));
-    const puffGeo = new THREE.IcosahedronGeometry(0.09, 0);
-    scene.add(comet);
-    const dist = from.distanceTo(to);
-    const s = { t: 0 };
-    await Tween.to(s, { t: 1 }, {
-      duration: 160 + dist * 70, easing: "inOut",
-      onUpdate: () => {
-        comet.position.lerpVectors(from, to, s.t).y = 0.55;
-        const puff = new THREE.Mesh(puffGeo, glow(2.4));
-        puff.position.copy(comet.position);
-        scene.add(puff);
-        let life = 0.4;
-        effects.push(dt => {
-          life -= dt;
-          puff.scale.setScalar(Math.max(0.01, life / 0.4));
-          puff.material.opacity = Math.max(0, life / 0.4);
-          if (life <= 0) { scene.remove(puff); puff.material.dispose(); return false; }
-          return true;
-        });
-      },
-    });
-    scene.remove(comet);
-    g.position.set(tx, 0, tz);
-    g.visible = true;
-    Sound.boom();
-    spawnBurst(to.clone().add(mid(0.6)), hex, 22, 3);
-    dustRing(to, hex);
-    shake(0.05);
-    await Tween.to(g.scale, { x: 1, y: 1, z: 1 }, { duration: 240, easing: "outBack" });
-    g.scale.set(1, 1, 1);
   }
 
   // the queens fly: a whole number of wingbeats, however far they go, turning
@@ -936,7 +892,7 @@ const Board3D = (() => {
 
   // stride (or fly, or glide, or animation-clip walk) to a world position
   function walkToPos(g, tx, tz, duration = 420) {
-    if (g.userData.teleport && Math.hypot(tx - g.position.x, tz - g.position.z) > 0.05) return teleportToPos(g, tx, tz);
+    if (g.userData.teleport && Math.hypot(tx - g.position.x, tz - g.position.z) > 0.05) return magicTravel(g, tx, tz);
     if (g.userData.wingbeat && Math.hypot(tx - g.position.x, tz - g.position.z) > 0.3) return flyToPos(g, tx, tz);
     const fx = g.position.x, fz = g.position.z;
     const distTiles = Math.hypot(tx - fx, tz - fz);

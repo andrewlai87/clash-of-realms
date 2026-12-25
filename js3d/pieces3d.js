@@ -1269,8 +1269,9 @@ const Pieces3D = (() => {
       mixer.addEventListener("finished", onFin);
     });
     play("Idle");
-    // desync idle cycles so the army doesn't breathe in unison
-    mixer.update(Math.random() * 2);
+    // desync idle cycles so the army doesn't breathe in unison (and be fully in the
+    // pose, past its fade, since some figures take their resting pose from here)
+    mixer.update(0.3 + Math.random() * 2);
     g.userData = {
       type, color, skinned: true, mixer, actions, play, playOnce,
       attack,
@@ -1365,89 +1366,6 @@ const Pieces3D = (() => {
       add(g, sph(6.5, 10), glowMat(P.glow), 0, 121, 0);
     }
     return g;
-  }
-
-  // An efreet: the demon's legs are folded away and replaced by a whirling
-  // column of fire, his skin smoulders, and he teleports instead of walking.
-  function makeEfreet(g, char, h, opts = {}) {
-    if (!opts.keepLegs) {
-      for (const n of ["mixamorigLeftUpLeg", "mixamorigRightUpLeg"]) {
-        const b = char.getObjectByName(n);
-        if (b) b.scale.setScalar(0.001);
-      }
-    }
-    const lift = opts.lift || 0;
-    char.traverse(o => {
-      if (o.isMesh && o.material.emissive) {
-        o.material.emissive.setHex(0xff5a14);
-        o.material.emissiveIntensity = opts.glow ?? 0.22;
-      }
-    });
-    const fire = (hex, k, opacity) => new THREE.MeshBasicMaterial({
-      color: new THREE.Color(hex).multiplyScalar(k), transparent: true, opacity,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    });
-    const top = h * (opts.top ?? 0.6);          // roughly the waist
-    const column = new THREE.Group();
-    const shells = [];
-    // nested flame funnels: narrow at the ground, flaring out under the torso
-    for (const [rTop, rBot, hex, k, op, spin] of [
-      [0.22, 0.05, 0xff3a0a, 1.1, 0.24, 1.7], [0.15, 0.035, 0xff6a12, 1.4, 0.3, -2.6], [0.08, 0.02, 0xffa030, 1.7, 0.5, 3.9],
-    ]) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, top, 9, 4, true), fire(hex, k, op));
-      // twist the funnel so it reads as a vortex
-      const pos = m.geometry.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const a = (pos.getY(i) / top + 0.5) * 1.6;
-        const x = pos.getX(i), z = pos.getZ(i);
-        pos.setXYZ(i, x * Math.cos(a) - z * Math.sin(a), pos.getY(i), x * Math.sin(a) + z * Math.cos(a));
-      }
-      m.position.y = top / 2;
-      column.add(m);
-      shells.push({ m, spin });
-    }
-    const embers = [];
-    for (let i = 0; i < 7; i++) {
-      const e = new THREE.Mesh(new THREE.IcosahedronGeometry(0.022, 0), fire(0xffb347, 4, 1));
-      column.add(e);
-      embers.push({ e, off: i / 7, r: 0.1 + (i % 3) * 0.07, a: i * 2.4 });
-    }
-    // tongues of flame swirling up the funnel, so its outline is never still
-    const tongues = [];
-    const tongueGeo = new THREE.IcosahedronGeometry(0.06, 1);
-    for (let i = 0; i < 16; i++) {
-      const m = new THREE.Mesh(tongueGeo, fire(i % 3 === 0 ? 0xffa838 : i % 3 === 1 ? 0xff6412 : 0xff3a0a, i % 3 === 0 ? 1.7 : 1.4, 0.6));
-      column.add(m);
-      tongues.push({ m, off: i / 16, a: i * 2.399, sp: 0.9 + (i % 5) * 0.12 });
-    }
-    g.add(column);
-    g.userData.teleport = true;
-    g.userData.flameColor = 0xff6a1a;
-    const prev = g.userData.animate;
-    g.userData.animate = t => {
-      if (prev) prev(t);
-      const s = t * 0.001;
-      for (const { m, spin } of shells) {
-        m.rotation.y = s * spin;
-        const w = 1 + Math.sin(s * 7 + spin) * 0.08;
-        m.scale.set(w, 1 + Math.sin(s * 5 + spin * 2) * 0.05, w);
-      }
-      for (const b of embers) {
-        const u = (s * 0.7 + b.off) % 1;
-        b.e.position.set(Math.cos(b.a + s * 2) * b.r * (0.4 + u), u * top * 1.5, Math.sin(b.a + s * 2) * b.r * (0.4 + u));
-        b.e.material.opacity = 1 - u;
-      }
-      for (const f of tongues) {
-        const u = (s * f.sp + f.off) % 1;
-        const r = 0.03 + u * 0.2;
-        const a = f.a + s * 3 + u * 2.5;
-        f.m.position.set(Math.cos(a) * r, u * top * 1.08, Math.sin(a) * r);
-        const k = 0.5 + u * 1.3;
-        f.m.scale.set(k, k * 2.3, k);
-        f.m.material.opacity = 0.85 * Math.sin(Math.PI * Math.min(1, u * 1.15));
-      }
-      char.position.y = lift + Math.sin(s * 2.2) * 0.025;     // hover
-    };
   }
 
   // ---- the Ivory footmen are halberdiers ----
@@ -2083,8 +2001,7 @@ const Pieces3D = (() => {
       }
       if (robe) robe();
     };
-    g.userData.teleport = true;
-    g.userData.teleportStyle = "starlight";
+    g.userData.teleport = "starlight";
     g.userData.crystals = crystals;
     // on his way as starlight. way: which side of `cut` still shows; ring: how open the circle is; charge: how brightly it burns
     const st = g.userData.star = { way: 0, cut: 0, ring: 1, charge: 0 };
@@ -2092,7 +2009,6 @@ const Pieces3D = (() => {
     const sp = g.userData.spell = { raise: 0, ring: 0, charge: 0, at: new THREE.Vector3(), wide: 0.6, tall: 1 };
     const seen = y => (st.way ? Math.max(0, Math.min(1, 0.5 + (y - st.cut) * st.way * 8)) : 1);
     const UP = new THREE.Vector3(0, 1, 0), far = new THREE.Vector3(), signs = g.userData.runes && g.userData.runes.color.clone();
-    g.userData.flameColor = hex;
     const prev = g.userData.animate;
     g.userData.animate = t => {
       if (prev) prev(t);
@@ -2798,9 +2714,9 @@ const Pieces3D = (() => {
 
   // ================= the pyromancer: Obsidian's bishop =================
   // A masked dark mage wreathed in fire. The model ships as a single pose,
-  // so everything he does is layered on in code: he hovers in a vortex of
-  // flame, his cloak stirs, fire burns in his hands, and he raises an arm
-  // to cast. He teleports instead of walking.
+  // so everything he does is layered on in code: he hovers over a whirl of
+  // flame, his cloak stirs, fire burns in his hands, and he raises his arms
+  // to cast. He travels as a streak of flame (see pyre3d.js).
   let mageSrc = null;
 
   function buildFireMage(type, color) {
@@ -2818,21 +2734,19 @@ const Pieces3D = (() => {
     idle.name = "Idle";
     const h = 1.3;
     const g = rigUp(char, [idle], type, color, h, null, h);
-    makeEfreet(g, char, h, { keepLegs: true, lift: 0.16, top: 0.5, glow: 0.02 });
-
+    char.traverse(o => {
+      if (o.isMesh && o.material.emissive) { o.material.emissive.setHex(0xff5a14); o.material.emissiveIntensity = 0.02; }
+    });
     const bone = re => { let hit = null; char.traverse(o => { if (!hit && o.isBone && re.test(o.name)) hit = o; }); return hit; };
-    // fire held in both hands
-    const handFire = [];
-    for (const re of [/L_Hand_\d+$/, /R_Hand_\d+$/]) {
-      const hand = bone(re);
-      if (!hand) continue;
-      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.075, 1), new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xff7a1e).multiplyScalar(2.4), transparent: true, opacity: 0.9,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }));
-      hand.add(orb);
-      handFire.push(orb);
-    }
+    g.userData.teleport = "flame";
+    // on his way as flame. way: which side of `cut` still shows; charge: how fiercely he burns
+    const st = g.userData.star = { way: 0, cut: 0, ring: 1, charge: 0 };
+    const flames = Pyre3D.clothe(g, [bone(/L_Hand_\d+$/), bone(/R_Hand_\d+$/)]);
+    const prev = g.userData.animate;
+    g.userData.animate = t => {
+      if (prev) prev(t);
+      char.position.y = 0.16 + Math.sin(t * 0.0022) * 0.025;     // he hovers
+    };
     const cloak = [];
     char.traverse(o => { if (o.isBone && /^Cloak\d/.test(o.name)) cloak.push({ b: o, q: o.quaternion.clone() }); });
     const armR = bone(/R_Upperarm_\d+$/), armL = bone(/L_Upperarm_\d+$/);
@@ -2846,11 +2760,6 @@ const Pieces3D = (() => {
         tmp.setFromAxisAngle(X, Math.sin(s * 2.4 - i * 0.6) * 0.07);
         c.b.quaternion.copy(c.q).multiply(tmp);
       });
-      handFire.forEach((o, i) => {
-        // the rig's bones are in centimetres; size the flame in board units
-        if (!o.userData.k) { o.parent.getWorldScale(side); o.userData.k = 1 / side.x; o.position.set(0, 0.09 * o.userData.k, 0); }
-        o.scale.setScalar(o.userData.k * (0.85 + Math.sin(s * 9 + i * 2) * 0.2 + g.userData.castAmt * 0.9));
-      });
       // raise both arms toward the target while casting
       side.set(1, 0, 0).applyQuaternion(g.quaternion);
       [armR, armL].forEach((b, i) => {
@@ -2861,6 +2770,7 @@ const Pieces3D = (() => {
         rot.setFromAxisAngle(side, g.userData.castAmt * 1.25);
         b.quaternion.premultiply(pq).premultiply(rot).premultiply(pq.invert());
       });
+      flames(s, Math.max(st.charge, Math.min(1, g.userData.castAmt)));
     };
     addBase(g, color);
     return g;

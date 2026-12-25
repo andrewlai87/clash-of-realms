@@ -46,6 +46,7 @@ const CODE = [
   "js3d/holyfire3d.js",
   "js3d/quake3d.js",
   "js3d/starlight3d.js",
+  "js3d/pyre3d.js",
   "js3d/battle3d.js",
   "js3d/questfx3d.js",
   "js3d/app3d.js",
@@ -53,7 +54,7 @@ const CODE = [
 
 const ASSETS = [
   "assets/portraits/wp-1.jpg", "assets/portraits/wn-1.jpg", "assets/portraits/wb-3.jpg", "assets/portraits/wr-1.jpg", "assets/portraits/wq-2.jpg", "assets/portraits/wk-1.jpg",
-  "assets/portraits/bp-1.jpg", "assets/portraits/bn-1.jpg", "assets/portraits/bb-1.jpg", "assets/portraits/br-1.jpg", "assets/portraits/bq-2.jpg", "assets/portraits/bk-2.jpg",
+  "assets/portraits/bp-1.jpg", "assets/portraits/bn-1.jpg", "assets/portraits/bb-2.jpg", "assets/portraits/br-1.jpg", "assets/portraits/bq-2.jpg", "assets/portraits/bk-2.jpg",
   "js3d/vendor/three.min.js",
   "js3d/vendor/GLTFLoader.js",
   "js3d/vendor/SkeletonUtils.js",

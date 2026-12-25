@@ -227,6 +227,34 @@ const Sound = (() => {
     },
     // a fireball bursting
     whoomp()  { sweep({ dur: 0.8, f0: 1400, f1: 120, q: 0.5, vol: 0.55, attack: 0.012, type: "lowpass" }); tone(95, 0.55, "sine", 0.28, 0, 38); crackle(0.5, 0.05, 0.12); },
+    // the Pyromancer burns away, and flares up again somewhere else
+    flameTravel(dur = 0.9) {
+      flameJet(dur * 0.75, 0, 0.5);
+      sweep({ dur: dur * 0.8, f0: 500, f1: 1700, f2: 600, q: 0.8, vol: 0.12, attack: dur * 0.35, hold: dur * 0.15 });
+      sweep({ dur: 0.45, f0: 900, f1: 140, q: 0.5, vol: 0.3, when: dur * 0.62, attack: 0.02, type: "lowpass" });
+    },
+    // ...draws his fire together: a rising roar
+    pyreGather(dur = 0.95) {
+      sweep({ dur, f0: 120, f1: 620, q: 0.5, vol: 0.5, attack: dur * 0.8, type: "lowpass" });
+      sweep({ dur, f0: 300, f1: 2600, q: 1.1, vol: 0.15, attack: dur * 0.85 });
+      voice({ f0: 44, f1: 92, dur: dur + 0.1, vol: 0.16, attack: dur * 0.7, wobble: 8, rate: 17, cutoff: 480 });
+      crackle(dur, 0.05, 0.12);
+    },
+    // ...hurls it
+    pyreThrow(dur = 0.42) {
+      sweep({ dur: dur + 0.1, f0: 340, f1: 1500, f2: 700, q: 0.6, vol: 0.42, attack: dur * 0.6 });
+      voice({ f0: 120, f1: 74, dur: dur + 0.1, vol: 0.14, attack: 0.05, wobble: 18, rate: 29, cutoff: 900 });
+    },
+    // ...and it bursts: a heavy boom, fire rolling outward, and a low rumble
+    pyreBurst() {
+      sweep({ dur: 0.12, f0: 4200, f1: 600, q: 0.6, vol: 0.4, attack: 0.001 });
+      sweep({ dur: 1.1, f0: 1300, f1: 60, q: 0.5, vol: 0.7, attack: 0.004, type: "lowpass" });
+      tone(88, 0.9, "sine", 0.45, 0, 26);
+      flameJet(1.1, 0.04, 0.8);
+      sweep({ dur: 1.4, f0: 190, f1: 60, q: 0.6, vol: 0.3, when: 0.25, attack: 0.15, type: "lowpass" });
+    },
+    // a burnt husk falling to embers
+    crumble(dur = 0.85) { crackle(dur, 0, 0.17); sweep({ dur, f0: 900, f1: 260, q: 0.7, vol: 0.1, attack: 0.1 }); },
     // the Archmage comes apart into starlight, and is himself again: a soft rush of air and small bells
     starlight(dur = 0.9) {
       sweep({ dur, f0: 900, f1: 3800, f2: 1300, q: 1.6, vol: 0.075, attack: dur * 0.35, hold: dur * 0.2 });
