@@ -100,8 +100,10 @@ header h1 {
   font-size: 14px;
   font-style: italic;
   letter-spacing: 1px;
-  color: #d9cfec;
-  text-shadow: 0 1px 5px #000;
+  color: #ece3fa;
+  padding: 4px 14px;
+  border-radius: 14px;
+  background: rgba(28, 21, 42, 0.9);
   pointer-events: none;
   white-space: nowrap;
   opacity: 0;

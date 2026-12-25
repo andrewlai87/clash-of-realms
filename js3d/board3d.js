@@ -10,8 +10,9 @@ const Board3D = (() => {
 
   let renderer, scene, camera, container;
   let lookTarget = new THREE.Vector3(0, 0.2, 0);
-  const orbit = { theta: 0, phi: 0.98, radius: 11.6 };
-  let home = { phi: 0.98, radius: 11.6 };                  // the view that fits the whole board: see fit()
+  const LOOK = 0.74;               // how far the camera leans from straight overhead: 48 degrees above the board, so the rows stand clear of each other
+  const orbit = { theta: 0, phi: LOOK, radius: 11.6 };
+  let home = { phi: LOOK, radius: 11.6 };                  // the view that fits the whole board: see fit()
   let free = { top: 0, right: 0, bottom: 0, left: 0 };     // screen edges taken up by buttons and words
   let cinematic = false;
   let covered = false;       // the flat view is on top
@@ -222,11 +223,10 @@ const Board3D = (() => {
 
   // The closest view that shows every square and every figure inside the free
   // part of the screen, and how far to slide the picture to centre it there.
-  // A tall screen looks down more steeply, which makes the squares bigger.
   const OUTLINE = [[-4.45, 0, 4.45], [4.45, 0, 4.45], [-4.45, 0, -4.45], [4.45, 0, -4.45], [0, 2.1, -3.5], [-4, 1.6, -3.5], [4, 1.6, -3.5], [-4.2, 1.6, 3.5], [4.2, 1.6, 3.5]];
   function fit(w, h) {
     const W = Math.max(80, w - free.left - free.right), H = Math.max(80, h - free.top - free.bottom);
-    const phi = 0.72 + 0.26 * Math.max(0, Math.min(1, (W / H - 0.8) / 0.4));
+    const phi = LOOK;
     const cam = new THREE.PerspectiveCamera(camera.fov, w / h, 0.1, 100), v = new THREE.Vector3();
     const bounds = r => {
       cam.position.set(0, 0.2 + r * Math.cos(phi), r * Math.sin(phi));
