@@ -18,7 +18,7 @@
     if (!localStorage.getItem("cor-game-v1")) for (const c of "wb") for (const p of "pnbrqk") {
       const i = new Image();
       i.fetchPriority = "high";
-      i.src = `assets/portraits/${c}${p}-1.jpg`;
+      i.src = `assets/portraits/${c}${p}-${c + p === "bq" ? 2 : 1}.jpg`;
     }
   </script>
 </head>
@@ -107,6 +107,7 @@
   <script src="js3d/tween3d.js"></script>
   <script src="js3d/gfx3d.js"></script>
   <script src="js3d/scenery3d.js"></script>
+  <script src="js3d/hair3d.js"></script>
   <script src="js3d/pieces3d.js"></script>
   <script src="js3d/tune3d.js"></script>
   <script src="js3d/board3d.js"></script>

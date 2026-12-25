@@ -1968,14 +1968,36 @@ const Pieces3D = (() => {
 
   // Nyx is one sculpture: her carved skirt is taken away (not the staff beside it),
   // and a silk one hung from a sash round her waist.
+  // Her carved hair goes too, below the shoulders; what's left above is her scalp,
+  // tucked in and darkened, for real hair (hair3d.js) to grow over.
+  const nearStaff = (x, y, z) => Math.hypot(x + 0.062 + 0.115 * y, z + 0.34 - 0.48 * y) < 0.062;
+  const carvedHair = (x, y, z) => y > 0.42 && !nearStaff(x, y, z) && !(x < -0.125 && y > 0.62 && z > -0.045)
+    && (x > 0.125 ? y < 0.83 && z < -0.008 : y < 0.735 && z < (Math.abs(x - 0.045) < 0.08 ? (y < 0.665 ? -0.058 : -0.076) : -0.03));
   function openNyx(gltf) {
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse(o => {
       if (!o.isMesh) return;
       const p = o.geometry.attributes.position, v = new THREE.Vector3(), at = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).toArray(at, i * 3);
+      const tint = new Float32Array(p.count * 3).fill(1), back = new THREE.Matrix4().copy(o.matrixWorld).invert();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).toArray(at, i * 3);
+        // (the flat pale lock carved beside her face as well)
+        if (v.y > 0.74 && v.y < 0.888 && v.x > -0.125 && v.x < -0.036 + (v.y - 0.8) * 0.75 && v.z > -0.06) tint.fill(0.05, i * 3, i * 3 + 3);
+        // (and any pale fleck of it left against her back)
+        if (v.y > 0.45 && v.y < 0.74 && v.z < -0.02 && v.x > -0.1 && !nearStaff(v.x, v.y, v.z)) tint.fill(0.1, i * 3, i * 3 + 3);
+        if (v.y < 0.7 || v.y > 0.87 || v.z > -0.045 || v.x < -0.125) continue;
+        tint.fill(0.05, i * 3, i * 3 + 3);
+        const t = Math.max(0, Math.min(1, (0.85 - v.y) / 0.12));
+        v.z = Math.max(v.z, -0.14 + 0.055 * t);
+        v.x = Math.max(-0.08, Math.min(0.13, v.x));
+        v.applyMatrix4(back);
+        p.setXYZ(i, v.x, v.y, v.z);
+      }
+      o.geometry.setAttribute("color", new THREE.BufferAttribute(tint, 3));
+      o.material.vertexColors = true;
       dropTriangles(o.geometry, (a, b, c) => {
         const m = k => (at[a * 3 + k] + at[b * 3 + k] + at[c * 3 + k]) / 3, x = m(0), y = m(1), z = -m(2);
+        if (carvedHair(x, y, -z)) return true;
         if (y > 0.5) return false;
         const staff = Math.hypot(x + 0.062 + 0.115 * y, z - 0.34 + 0.48 * y);
         return staff > 0.04 && (y > 0.13 ? Math.hypot(x - 0.07, (z - 0.03) * 0.9) < 0.2 : staff > 0.055);
@@ -2148,12 +2170,14 @@ const Pieces3D = (() => {
       const v = i / n;
       rows.push({ x: 0.065 + 0.03 * v, z: -0.02 - 0.02 * v, y: hip.y + (0.005 - hip.y) * v, r: hip.r.map(k => k + (0.118 - k) * Math.min(1, v * 1.6) + 0.02 * v + 0.125 * v * v) });
     }
-    g.userData.postAnimate = makeSkirt(g, {
+    const skirt = makeSkirt(g, {
       rows, fitted: NYX_FIT.length, hang: fig, sway: h * 0.5, pleats: 10, depth: 0.14, sash: 1,
       cloth: new THREE.MeshStandardMaterial({ color: 0x2b2638, roughness: 0.4, metalness: 0.3 }),
       trim: new THREE.MeshStandardMaterial({ color: 0x6a5a9c, roughness: 0.35, metalness: 0.7 }),
       pin: m => { fig.updateWorldMatrix(true, false); m.copy(fig.matrixWorld); },
     });
+    const hair = Hair3D.grow(fig, { moving: () => g.userData.fly });
+    g.userData.postAnimate = () => { skirt(); hair(); };
     return g;
   }
 
