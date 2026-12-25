@@ -2011,7 +2011,7 @@ const Pieces3D = (() => {
 
   // Ivory's bishop: an archmage of light, in a tall white mitre and a royal blue robe
   // to the ground. He hovers inside a turning ring of runes with crystals in orbit, his
-  // crook blazes, and he travels as a bolt of lightning instead of walking.
+  // crook blazes, and he travels as starlight instead of walking (see starlight3d.js).
   function makeArchmage(g, char, hipLen, h) {
     const hex = 0x7fc8ff, lift = 0.11;
     const glow = (k, op) => new THREE.MeshBasicMaterial({
@@ -2062,8 +2062,21 @@ const Pieces3D = (() => {
     // hold the staff upright, its crook across his front, whatever the hand is doing; and
     // let his legs hang straight inside the robe instead of following a fighter's stance
     const hq = new THREE.Quaternion(), gq = new THREE.Quaternion(), legRest = char.userData.legRest || [];
+    // raise his right arm, over whatever the animation has it doing. The animation only
+    // writes to a bone that has changed, so remember where it last left this one
+    const arm = char.getObjectByName("mixamorigRightArm"), was = new THREE.Quaternion(), set = new THREE.Quaternion(9, 9, 9, 9), turn = new THREE.Quaternion(), side = new THREE.Vector3();
+    const lift_ = () => {
+      if (!arm.quaternion.equals(set)) was.copy(arm.quaternion);
+      const k = g.userData.spell.raise;
+      if (!k) { if (set.x !== 9) { arm.quaternion.copy(was); set.x = 9; } return; }
+      arm.parent.getWorldQuaternion(hq);
+      side.set(1, 0, 0).applyQuaternion(g.getWorldQuaternion(gq)).applyQuaternion(hq.invert());
+      arm.quaternion.copy(was).premultiply(turn.setFromAxisAngle(side, k));
+      set.copy(arm.quaternion);
+    };
     g.userData.postAnimate = () => {
       for (const [bn, q] of legRest) bn.quaternion.copy(q);
+      if (arm) lift_();
       if (staff) {
         hand.getWorldQuaternion(hq);
         staff.quaternion.copy(hq.invert()).multiply(g.getWorldQuaternion(gq));
@@ -2071,7 +2084,14 @@ const Pieces3D = (() => {
       if (robe) robe();
     };
     g.userData.teleport = true;
-    g.userData.teleportStyle = "lightning";
+    g.userData.teleportStyle = "starlight";
+    g.userData.crystals = crystals;
+    // on his way as starlight. way: which side of `cut` still shows; ring: how open the circle is; charge: how brightly it burns
+    const st = g.userData.star = { way: 0, cut: 0, ring: 1, charge: 0 };
+    // casting. raise: his crook held high; ring: the crystals gone from him (0) to stand round `at` (1)
+    const sp = g.userData.spell = { raise: 0, ring: 0, charge: 0, at: new THREE.Vector3(), wide: 0.6, tall: 1 };
+    const seen = y => (st.way ? Math.max(0, Math.min(1, 0.5 + (y - st.cut) * st.way * 8)) : 1);
+    const UP = new THREE.Vector3(0, 1, 0), far = new THREE.Vector3(), signs = g.userData.runes && g.userData.runes.color.clone();
     g.userData.flameColor = hex;
     const prev = g.userData.animate;
     g.userData.animate = t => {
@@ -2079,14 +2099,28 @@ const Pieces3D = (() => {
       const s = t * 0.001;
       char.position.y = lift + Math.sin(s * 1.8) * 0.03;
       circle.rotation.z = s * 0.5;
-      circle.children.forEach((m, i) => { m.material.opacity = 0.65 + Math.sin(s * 3 + i) * 0.25; });
+      const lit = Math.max(st.charge, sp.charge);
+      circle.scale.setScalar(Math.max(0.01, st.ring));
+      circle.children.forEach((m, i) => { m.material.opacity = Math.min(1, 0.65 + Math.sin(s * 3 + i) * 0.25 + lit * 0.5) * st.ring; });
       crystals.forEach((c, i) => {
         const a = s * 1.1 + (i / crystals.length) * Math.PI * 2;
         c.position.set(Math.cos(a) * 0.36, h * 0.55 + Math.sin(s * 2 + i * 1.7) * 0.1, Math.sin(a) * 0.36);
         c.rotation.y = s * 2 + i;
+        c.material.opacity = 0.95 * seen(h * 0.55);
+        c.scale.setScalar(1 + sp.ring * 0.25); c.scale.y *= 1.8;
+        if (sp.ring > 0) {
+          // one after another, over his prey's head and round it
+          let k = Math.max(0, Math.min(1, sp.ring * 1.45 - i * 0.15));
+          k = k * k * (3 - 2 * k);
+          const b = s * 1.7 + (i / crystals.length) * Math.PI * 2;
+          far.set(Math.cos(b) * sp.wide, sp.tall * (i % 2 ? 0.92 : 0.42), Math.sin(b) * sp.wide).add(sp.at).sub(g.position).applyAxisAngle(UP, -g.rotation.y);
+          c.position.lerp(far, k).y += Math.sin(k * Math.PI) * 0.4;
+          c.rotation.y += k * s * 6;
+        }
       });
-      if (g.userData.runes) g.userData.runes.opacity = 0.72 + Math.sin(s * 1.6) * 0.2;
-      if (flare) flare.scale.setScalar(0.85 + Math.sin(s * 8) * 0.18);
+      const r = g.userData.runes;
+      if (r) { r.opacity = (0.72 + Math.sin(s * 1.6) * 0.2) * seen(0.1); r.color.copy(signs).multiplyScalar(1 + lit * 1.4); }
+      if (flare) { flare.scale.setScalar(0.85 + Math.sin(s * 8) * 0.18 + sp.charge * 0.55); flare.material.opacity = 0.8 * seen(h + 0.35); }
     };
   }
 
@@ -3032,7 +3066,7 @@ const Pieces3D = (() => {
   }
 
   function build(type, color) {
-    return trim(assemble(type, color));
+    return Starlight3D.weave(trim(assemble(type, color)));
   }
 
   // Same figure, less work to draw.

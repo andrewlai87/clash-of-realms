@@ -227,6 +227,32 @@ const Sound = (() => {
     },
     // a fireball bursting
     whoomp()  { sweep({ dur: 0.8, f0: 1400, f1: 120, q: 0.5, vol: 0.55, attack: 0.012, type: "lowpass" }); tone(95, 0.55, "sine", 0.28, 0, 38); crackle(0.5, 0.05, 0.12); },
+    // the Archmage comes apart into starlight, and is himself again: a soft rush of air and small bells
+    starlight(dur = 0.9) {
+      sweep({ dur, f0: 900, f1: 3800, f2: 1300, q: 1.6, vol: 0.075, attack: dur * 0.35, hold: dur * 0.2 });
+      [2093, 1760, 1568, 1318.5].forEach((f, i) => tone(f, 0.35, "sine", 0.022, i * 0.05));
+      [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tone(f, 0.6, "sine", 0.034, dur * 0.68 + i * 0.05));
+    },
+    // ...and gathers a storm into his crook: a hum that climbs, and begins to crackle
+    stormGather(dur = 0.95) {
+      voice({ f0: 55, f1: 110, dur: dur + 0.1, vol: 0.12, attack: dur * 0.7, wobble: 3, rate: 13, cutoff: 700 });
+      voice({ type: "triangle", f0: 392, f1: 784, dur, vol: 0.045, attack: dur * 0.8, wobble: 5, rate: 7, cutoff: 3000 });
+      sweep({ dur, f0: 700, f1: 5200, q: 1.5, vol: 0.12, attack: dur * 0.85 });
+      crackle(dur * 0.45, dur * 0.55, 0.07);
+    },
+    // a sharp crack to the crystals, a greater one inward, and the thunder rolling after
+    lightning(dur = 1.2) {
+      const crack = (when, vol) => {
+        sweep({ dur: 0.07, f0: 7000, f1: 1800, q: 0.5, vol, when, attack: 0.001 });
+        sweep({ dur: 0.28, f0: 2600, f1: 160, q: 0.5, vol: vol * 0.9, when: when + 0.01, attack: 0.002 });
+      };
+      crack(0, 0.3); crack(0.3, 0.62); crack(0.47, 0.22);
+      crackle(dur * 0.9, 0.02, 0.2);
+      voice({ f0: 98, f1: 92, dur: dur * 0.8, vol: 0.07, when: 0.02, attack: 0.02, wobble: 22, rate: 47, cutoff: 2400 });
+      tone(92, 0.9, "sine", 0.4, 0.3, 27);
+      sweep({ dur: 1.7, f0: 520, f1: 60, q: 0.5, vol: 0.5, when: 0.32, attack: 0.01, type: "lowpass" });
+      sweep({ dur: 1.1, f0: 170, f1: 70, q: 0.6, vol: 0.32, when: 0.85, attack: 0.25, type: "lowpass" });
+    },
     // the Seraph gathers the light: a chord swelling out of nothing, over a rising wind
     holyGather(dur = 0.95) {
       [[196, 0.1], [293.7, 0.085], [392, 0.075], [493.9, 0.055], [587.3, 0.04]].forEach(([f, v], i) =>

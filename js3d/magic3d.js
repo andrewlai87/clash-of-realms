@@ -1,7 +1,7 @@
 "use strict";
 
 /*
- * magic3d.js — what the great attacks (voidfire3d.js, holyfire3d.js, quake3d.js) share:
+ * magic3d.js — what the great attacks (voidfire3d.js, holyfire3d.js, quake3d.js, starlight3d.js) share:
  * how light and darkness are blended, swarms of particles that live on the graphics
  * chip, and getting it all ready before the first fight.
  */
@@ -64,7 +64,7 @@ const Magic3D = (() => {
     });
   }
 
-  const parts = () => [VoidFire3D, HolyFire3D, Quake3D];
+  const parts = () => [VoidFire3D, HolyFire3D, Quake3D, Starlight3D];
   return {
     RND, finish, shared, layer, swarm, warm,
     build: scene => { for (const p of parts()) p.build(scene); Battle3D.ready(); },

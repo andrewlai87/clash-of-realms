@@ -90,12 +90,12 @@ const Battle3D = (() => {
   }
 
   // ================= spells =================
-  // Each caster has its own: the Ivory mage throws lightning, the Ivory
-  // queen sends a wave of light off her blade, the Obsidian mage hurls a
-  // fireball and the Obsidian queen calls a storm down from above.
+  // Each caster has its own: the Ivory mage calls lightning, the Ivory queen
+  // brings down a pillar of holy fire, the Obsidian mage hurls a fireball and
+  // the Obsidian queen pours out the void.
   const SPELLS = { wb: "lightning", wq: "blade", bb: "fireball", bq: "void" };
-  const SPELL_REACH = { lightning: 2.4, fireball: 2.4, storm: 2.6, void: 2.6, blade: 2.1 };
-  const SPELL_COLOR = { lightning: 0x7fc8ff, blade: 0xffa53a, fireball: 0xff7a1e, storm: 0xb36bff, void: 0xb36bff };
+  const SPELL_REACH = { lightning: 2.4, fireball: 2.4, void: 2.6, blade: 2.1 };
+  const SPELL_COLOR = { lightning: 0x7fc8ff, blade: 0xffa53a, fireball: 0xff7a1e, void: 0xb36bff };
 
   const hdr = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
 
@@ -149,106 +149,92 @@ const Battle3D = (() => {
     })();
   }
 
-  const UNIT_TUBE = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
-  const Y_AXIS = new THREE.Vector3(0, 1, 0);
-
-  // one jagged bolt between two points (rebuilt every few frames to flicker)
-  function makeBolt(from, to, hex, width = 0.05, jag = 0.22, forks = 2) {
-    const g = new THREE.Group();
-    const axis = to.clone().sub(from);
-    const side = new THREE.Vector3(axis.z, 0, -axis.x);
-    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
-    side.normalize();
-    const up = axis.clone().cross(side).normalize();
-    const n = Math.max(5, Math.round(axis.length() / 0.26));
-    const pts = [];
-    for (let i = 0; i <= n; i++) {
-      const p = from.clone().lerp(to, i / n);
-      if (i > 0 && i < n) {
-        p.addScaledVector(side, (Math.random() - 0.5) * jag).addScaledVector(up, (Math.random() - 0.5) * jag);
-      }
-      pts.push(p);
-    }
-    const seg = (a, b, w, color, k, op) => {
-      const m = glowMesh(UNIT_TUBE, color, k, op);
-      const d = b.clone().sub(a), len = d.length();
-      m.position.copy(a).addScaledVector(d, 0.5);
-      m.quaternion.setFromUnitVectors(Y_AXIS, d.normalize());
-      m.scale.set(w, len, w);
-      g.add(m);
-    };
-    for (let i = 0; i < n; i++) {
-      seg(pts[i], pts[i + 1], width * 0.4, 0xffffff, 6, 1);
-      seg(pts[i], pts[i + 1], width, hex, 2.2, 0.55);
-    }
-    for (let f = 0; f < forks; f++) {
-      let a = pts[1 + Math.floor(Math.random() * (n - 1))].clone();
-      for (let j = 0; j < 3; j++) {
-        const b = a.clone().addScaledVector(axis, 0.07)
-          .addScaledVector(side, (Math.random() - 0.5) * 0.5).addScaledVector(up, (Math.random() - 0.5) * 0.5);
-        seg(a, b, width * 0.45, hex, 3, 0.8);
-        a = b;
-      }
-    }
-    return g;
-  }
-
-  async function flickerBolt(from, to, hex, times, width, jag) {
-    for (let i = 0; i < times && !skipped; i++) {
-      const b = makeBolt(from, to, hex, width, jag);
-      Board3D.scene.add(b);
-      await pause(48);
-      discard(b);
-    }
-  }
-
+  // The Archmage's lightning. He raises his crook and light streams into it, while his
+  // four crystals fly out to stand round his prey; then lightning leaps from the crook to
+  // the crystals, and from them all at once inward. The magic itself is in starlight3d.js.
   async function lightningSpell(atk, def, dir, hex) {
-    Sound.magic();
-    const cast = castPose(atk);
-    const origin = () => (atk.userData.castFrom
-      ? atk.userData.castFrom.getWorldPosition(new THREE.Vector3()) : castOrigin(atk, dir));
-    const start = origin();
-    const spark = glowMesh(new THREE.IcosahedronGeometry(0.07, 1), hex, 5);
-    spark.position.copy(start);
-    if (!skipped) Board3D.scene.add(spark);
-    flashLight(start, hex, 2.5, 420, 4);
-    const s = { k: 0.3 };
-    await tw(s, { k: 1.5 }, { duration: 300, easing: "in", onUpdate: () => { spark.position.copy(origin()); spark.scale.setScalar(s.k * (0.8 + Math.random() * 0.4)); } });
-    start.copy(origin());
-    const end = hitPoint(def);
-    Sound.zap();
-    Board3D.shake(0.12);
-    flashHit(def, 0xbfe4ff);
-    clip(def, "Hit_A");
-    flashLight(end, hex, 9, 480);
-    Board3D.spawnBurst(end, 0xd8eeff, 22, 3.4);
-    await flickerBolt(start, end, hex, 6, 0.05, 0.24);
-    discard(spark);
-    Board3D.spawnBurst(end, hex, 10, 1.6);
-    await pause(140);
-    await cast;
+    const POUR = 1.2, U = atk.userData, prey = def.position.clone();
+    const u = U.spell || { raise: 0, ring: 0, charge: 0, at: new THREE.Vector3() };
+    const lift = def.userData.lift || 0, crouched = !!def.userData.flyer, tall = (def.userData.height || 1) * (crouched ? 0.62 : 1), target = hitPoint(def);
+    if (crouched) target.setY(lift + tall * 0.45).addScaledVector(dir, -0.15);           // (a wyvern lies low)
+    u.at.copy(prey).setY(lift); u.tall = tall; u.wide = 0.5 + Math.min(0.2, tall * 0.1);
+    const crook = v => (U.castFrom ? U.castFrom.getWorldPosition(v).sub(Board3D.scene.position) : v.copy(castOrigin(atk, dir)));
+    const crystal = (i, v) => (U.crystals ? U.crystals[i].getWorldPosition(v).sub(Board3D.scene.position)
+      : v.set(Math.cos(i * 1.57) * u.wide, tall * (i % 2 ? 0.92 : 0.42), Math.sin(i * 1.57) * u.wide).add(u.at));
+    const light = Board3D.glow(hex, 0, 8), eye = new THREE.Vector3(), day = { k: 1 };
+    const settle = () => Promise.all([
+      !skipped && U.play && U.play("Idle", 0.45),
+      tw(u, { ring: 0 }, { duration: 620, easing: "inOut" }),
+      tw(u, { raise: 0, charge: 0 }, { duration: 480, easing: "inOut" }),
+      tw(day, { k: 1 }, { duration: 420, easing: "out", onUpdate: () => Gfx3D.setDim(day.k) }),
+    ]);
+    try {
+      // 1. the light gathers, and the crystals take their places
+      Sound.stormGather(0.95);
+      if (!skipped) { Board3D.scene.add(light); Starlight3D.gather(0.95, { crook, crystal, hit: target, body: def, tall, lift, wide: u.wide * 0.4 }); Starlight3D.unpick(def); }
+      clip(atk, "Spellcast_Shoot");
+      const cast = !skipped && U.actions && U.actions.Spellcast_Shoot;
+      pause(420).then(() => { if (cast && !skipped) cast.paused = true; });            // his hand stays out until it is done
+      tw(u, { raise: 1 }, { duration: 620, easing: "outBack" });
+      await Promise.all([
+        tw(u, { ring: 1, charge: 1 }, { duration: 880, easing: "inOut", onUpdate: () => { light.position.copy(crook(eye)); light.intensity = 2.6 * u.charge; } }),
+        tw(day, { k: 0.74 }, { duration: 880, easing: "inOut", onUpdate: () => Gfx3D.setDim(day.k) }),
+      ]);
+      await pause(70);
+
+      // 2. it leaps to the crystals, and then to their prey
+      Sound.lightning(POUR);
+      if (!skipped) Starlight3D.loose({ pour: POUR });
+      let hit = false;
+      const b = { t: 0 };
+      await tw(b, { t: 1 }, {
+        duration: 860, easing: "linear",
+        onUpdate: () => {
+          if (skipped) return;
+          const t = b.t * 0.86;
+          if (t > 0.3 && !hit) {
+            hit = true;
+            Board3D.shake(0.24);
+            clip(def, "Hit_A");
+            charred(def, 700, 0x0c1322, 0x2f7fe0, 0.16);
+          }
+          light.position.copy(hit ? target : crook(eye)).addScaledVector(dir, hit ? -0.3 : 0);
+          light.intensity = hit ? 4 + 5 * Math.exp(-(t - 0.3) * 6) : 3;
+          if (hit) Board3D.shake(0.02);
+        },
+      });
+      def.userData.ending = () => starDeath(def, 0.7, settle, light);
+    } finally {
+      if (skipped) {
+        Board3D.scene.remove(light);
+        Starlight3D.stop();
+        Gfx3D.setDim(1);
+        Object.assign(u, { raise: 0, ring: 0, charge: 0 });
+        def.userData.ending = null;
+      }
+    }
   }
 
-  async function stormSpell(atk, def, dir, hex) {
-    Sound.magic();
-    const cast = castPose(atk);
-    await pause(320);
-    const end = hitPoint(def);
-    Board3D.dustRing(def.position, hex);
-    for (let j = 0; j < 5 && !skipped; j++) {
-      const from = end.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 5.5, (Math.random() - 0.5) * 1.6));
-      const foot = def.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.05, (Math.random() - 0.5) * 0.25));
-      Sound.zap();
-      Board3D.shake(0.1 + j * 0.035);
-      flashHit(def, 0xe2c8ff);
-      if (j === 0) clip(def, "Hit_A");
-      flashLight(end, hex, 8, 320);
-      Board3D.spawnBurst(foot, 0xe9d8ff, 12, 3);
-      await flickerBolt(from, foot, hex, 3, 0.065, 0.34);
-      await pause(70);
-    }
-    await pause(120);
-    await cast;
+  // It comes apart into stars from the ground up, and they drift away.
+  async function starDeath(def, secs, settle, light) {
+    const top = (def.userData.lift || 0) + (def.userData.height || 1) * 1.25 + 0.2, s = { t: 0 };
+    if (!skipped) { Starlight3D.unmake(secs); Starlight3D.loosen(def, true); }
+    await tw(s, { t: 1 }, {
+      duration: secs * 1000, easing: "linear",
+      onUpdate: () => {
+        if (skipped) return;
+        const y = -0.1 + top * s.t;
+        Starlight3D.cut(def, y, 1);
+        Starlight3D.douse(def, y);
+        if (s.t > 0.5) Starlight3D.shadow(def, false);
+        light.intensity = 4 * (1 - s.t * 0.8);
+      },
+    });
+    def.visible = false;
+    Board3D.scene.remove(light);
+    Sound.holyChime();
+    await settle();
+    Gfx3D.setDim(1);
   }
 
   // Nyx's void lance. She rises with her wings flung open while the light fails and
@@ -1023,7 +1009,7 @@ const Battle3D = (() => {
     ]);
   }
 
-  const SPELL_FN = { lightning: lightningSpell, storm: stormSpell, void: voidSpell, fireball: fireballSpell, blade: bladeSpell };
+  const SPELL_FN = { lightning: lightningSpell, void: voidSpell, fireball: fireballSpell, blade: bladeSpell };
 
   // ---- the treant's attack: roots burst from the earth and drag its prey under ----
   // old bark: long, crooked ridges running the length of the root
