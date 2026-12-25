@@ -162,8 +162,18 @@ const Quests = (() => {
       <div class="q-pips ${boss ? "q-shields" : ""}">${"<i></i>".repeat(count || 0)}</div>
       <p class="q-say" aria-live="polite"></p>
       <div class="btn-row"></div>`;
-    ui = { say: el.querySelector(".q-say"), row: el.querySelector(".btn-row"), pips: [...el.querySelectorAll(".q-pips i")], side: el.querySelector(".q-side") };
+    ui = { say: el.querySelector(".q-say"), row: el.querySelector(".btn-row"), pips: [...el.querySelectorAll(".q-pips i")], side: el.querySelector(".q-side"), face: el.querySelector(".q-face"), color: null };
     Realm.layout();                      // the board makes room
+  }
+
+  // Which side is his? Puzzles switch about, so say it, show his own king, and call out a change.
+  function lead(color) {
+    const name = color === "w" ? "White" : "Black", last = ui.color;
+    ui.side.textContent = `You are ${name}`;
+    ui.face.src = Pieces.portrait("k", color);
+    ui.color = color;
+    if (last !== color) splash(last ? `Now you're ${name}!` : `You're ${name}!`);
+    return last !== color;
   }
 
   const say = (html, tone) => { ui.say.innerHTML = html; ui.say.className = "q-say " + (tone || ""); };
@@ -240,10 +250,10 @@ const Quests = (() => {
     hide();
     splash(null);
     await still(Realm.load(p.fen, p.color));
-    ui.side.textContent = p.color === "w" ? "You lead the Ivory Order" : "You lead the Obsidian Legion";
+    const news = lead(p.color);
     buttons([leaveBtn]);
     say("Watch the enemy's move…");
-    await still(sleep(800));
+    await still(sleep(news ? 1600 : 800));                    // time to read it before the enemy moves
     await still(Realm.play(Tactics.findMove(g, p.moves[0]), false));
 
     for (let ply = 1; ply < p.moves.length; ply += 2) {
@@ -340,7 +350,7 @@ const Quests = (() => {
     hide();
     splash(null);
     await still(Realm.load(p.fen, me));
-    ui.side.textContent = me === "w" ? "You lead the Ivory Order" : "You lead the Obsidian Legion";
+    lead(me);
     say(intro || idea.ask(p));
     for (;;) {
       if (coach) show(idea.box(g, me));

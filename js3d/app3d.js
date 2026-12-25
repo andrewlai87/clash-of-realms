@@ -29,7 +29,7 @@
   let epoch = 0;        // bumped whenever the position is replaced, so stale AI replies are dropped
 
   // While a quest runs it owns the board: moves go to quest.onMove, not the game.
-  const quest = { on: false, locked: true, color: "w", onMove: null, saved: null };
+  const quest = { on: false, locked: true, color: "w", side: null, onMove: null, saved: null };
 
   const statusMsg = document.getElementById("status-msg");
   const turnBanner = document.getElementById("turn-banner");
@@ -57,7 +57,7 @@
     const beside = FlatBoard.on && !tall;                   // the words sit left of the flat board
     const free = {
       left: 10, right: 10,
-      top: tall ? menu.bottom + 12 : quest.on || beside ? edge : edge + 54,
+      top: tall ? menu.bottom + 12 : beside ? edge : edge + 54,
       bottom: strip.height ? h - strip.top + 12 : tall ? h - box("dock").top + 12 : 14,
     };
     Board3D.setFree(free);
@@ -77,11 +77,21 @@
   function refreshStatus(extra) {
     if (state.over) return;
     if (!assembled) { statusMsg.textContent = extra; return; }
+    $("status-panel").hidden = quest.on && !quest.side;
+    if (quest.on) return quest.side && showSide(quest.side);
     const c = game.turn;
     turnBanner.innerHTML = `<span class="shield ${c === "w" ? "shield-w" : "shield-b"}"></span> ${factionName(c)} to move`;
     if (extra) statusMsg.textContent = extra;
     else if (game.inCheck()) statusMsg.textContent = "⚠ The " + (c === "w" ? "Ivory" : "Obsidian") + " King is in peril — check!";
     else statusMsg.textContent = state.mode === "ai" && c !== state.playerColor ? "The enemy plots its move…" : "";
+  }
+
+  // in a quest the side changes from puzzle to puzzle, so the banner says which one he is
+  function showSide(c) {
+    const words = `You are ${c === "w" ? "White" : "Black"}`;
+    if (turnBanner.textContent.trim() === words) return;          // read aloud once, not after every move
+    turnBanner.innerHTML = `<span class="shield shield-${c}"></span> ${words}`;
+    statusMsg.textContent = factionName(c);
   }
 
   function refreshMarkers() {
@@ -468,9 +478,9 @@
       ].map(card("mode", state.mode)).join("")}</div></fieldset>
       <fieldset class="versus-computer"><legend>How strong?</legend><div class="cards cards-six">${LEVELS.map(card("level", state.aiLevel)).join("")}</div></fieldset>
       <fieldset class="versus-computer"><legend>Which army will you lead?</legend><div class="cards">${[
-        ["w", "wq", "The Ivory Order", "You move first"], ["b", "bq", "The Obsidian Legion", "The enemy moves first"],
+        ["w", "wq", "The Ivory Order (White)", "You move first"], ["b", "bq", "The Obsidian Legion (Black)", "The enemy moves first"],
       ].map(card("color", state.playerColor)).join("")}</div></fieldset>
-      <p class="versus-friend">The Ivory Order moves first.</p>
+      <p class="versus-friend">The Ivory Order (White) moves first.</p>
       ${game.history.length && !state.over ? "<p>This ends the game you're playing now.</p>" : ""}
       <button class="btn">⚔ Start</button></form>`;
     const form = overlay.firstChild;
@@ -560,8 +570,9 @@
       if (quest.on) { quest.onMove = onMove; return; }
       clearHint();                      // one still being thought out belongs to his own game
       quest.saved = { g: copyOf(game), lastMove: state.lastMove, over: state.over };
-      Object.assign(quest, { on: true, locked: true, onMove });
+      Object.assign(quest, { on: true, locked: true, side: null, onMove });
       state.over = false;
+      refreshStatus();
       document.body.classList.add("questing");
       layout();
     },
@@ -587,8 +598,9 @@
     async load(fen, color) {
       await acting;
       game.load(fen);
-      quest.color = color;
+      quest.color = quest.side = color;
       quest.locked = true;
+      refreshStatus();
       Object.assign(state, { lastMove: null, selected: null, hint: null, mark: null });
       Board3D.syncTo(game);
       faceFrom(color);
