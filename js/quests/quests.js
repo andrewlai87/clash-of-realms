@@ -184,6 +184,7 @@ const Quests = (() => {
 
   function buttons(list) {
     ui.row.innerHTML = "";
+    ui.row.classList.toggle("three", list.length > 2);
     for (const [label, fn, ghost] of list) {
       const b = document.createElement("button");
       b.className = "btn" + (ghost ? " btn-ghost" : "");
@@ -260,8 +261,9 @@ const Quests = (() => {
     return { text: slip(), back: 1 };
   }
 
-  // Resolves { clean, helped }. `secret`: don't say what kind of puzzle it is.
-  async function puzzle(realm, p, still, { secret = false, hints = true, intro = "" } = {}) {
+  // Resolves { clean, moves, perfect }. `secret`: don't say what kind of puzzle it is.
+  // `best`: he is playing it again, and this was his fewest moves; nothing is written down.
+  async function puzzle(realm, p, still, { secret = false, hints = true, intro = "", best = 0 } = {}) {
     const g = Realm.game, idea = Ideas[p.kind];
     let misses = 0, helped = 0, found = null, last = null, was = null, made = null;
     hide();
@@ -344,8 +346,8 @@ const Quests = (() => {
     const clean = !misses && !helped;
     Sound.magic();
     right((found ? found.praise : idea.end(last)) + (clean ? "" : " That one took a second look, and that's how you learn it."), "Solved!");
-    record(realm, p, clean, helped && !misses);
-    return { clean };
+    if (!best) record(realm, p, clean, helped && !misses);
+    return { clean, moves: 1, perfect: clean };
   }
 
   // ---------- one battle: a lone king to checkmate, played to the end ----------
@@ -360,14 +362,14 @@ const Quests = (() => {
   }
 
   // `coach`: the box glows and every move gets a word of advice
-  async function battle(realm, p, still, { hints = true, intro = "", coach = false } = {}) {
+  async function battle(realm, p, still, { hints = true, intro = "", coach = false, best = 0 } = {}) {
     const g = Realm.game, idea = Ideas.finish, me = p.color;
     let misses = 0, helped = 0, n = 0;
     hide();
     splash(null);
     await still(Realm.load(p.fen, me));
     lead(me);
-    say(intro || idea.ask(p));
+    say(best ? idea.rematch(best, p.least) : intro || idea.ask(p));
     for (;;) {
       if (coach) show(idea.box(g, me));
       let level = 0;
@@ -427,9 +429,9 @@ const Quests = (() => {
     await still(sleep(1500));
     Sound.magic();
     const clean = !misses && !helped;
-    say(idea.praise(n, p.least) + (clean ? "" : " That one took a second look, and that's how you learn it."), "good");
-    record(realm, p, clean, helped && !misses);
-    return { clean };
+    say(idea.praise(n, p.least, best) + (clean ? "" : " That one took a second look, and that's how you learn it."), "good");
+    if (!best) record(realm, p, clean, helped && !misses);
+    return { clean, moves: n, perfect: clean && n <= p.least };
   }
 
   const attempt = (realm, p, still, opts) => (p.kind === "finish" ? battle : puzzle)(realm, p, still, opts);
@@ -530,6 +532,22 @@ const Quests = (() => {
     guided(realm);
   });
 
+  // After a puzzle: on with the round, or the same one again as often as he likes. The
+  // first try is the one that counts, so there is nothing to lose (or to cheat).
+  let done = null;
+  async function onward(label, still) {
+    for (;;) {
+      const again = await still(new Promise(r => {
+        buttons([[label, () => r(false)], [done.perfect ? "↻ Play again" : "↻ Try again", () => r(true), true], leaveBtn]);
+        waiting = ui.row.firstChild;
+      }));
+      if (!again) return;
+      const r = await attempt(done.realm, done.p, still, { ...done.opts, best: done.best });
+      done.perfect = r.perfect;
+      done.best = Math.min(done.best, r.moves);
+    }
+  }
+
   // Plays `count` puzzles in a row. Each one is written down as it is finished, and so is
   // the one on the board, so a round left in the middle carries on from there.
   const partOf = (P, what) => P.part[what] || (P.part[what] = { marks: [], ids: [], now: null });
@@ -542,7 +560,8 @@ const Quests = (() => {
       part.now = p.id || p;
       store();
       ui.pips[i].className = "now";
-      const r = await attempt(realm, p, still, opts(i, p));
+      const how = opts(i, p), r = await attempt(realm, p, still, how);
+      done = { realm, p, opts: how, best: r.moves, perfect: r.perfect };
       part.marks.push(r.clean ? 1 : 0);
       if (p.id) { part.ids.push(p.id); taken.add(p.id); }
       part.now = null;
@@ -550,7 +569,7 @@ const Quests = (() => {
       store();
       if (after) after(r);
       ui.pips[i].className = r.clean ? "star" : "done";
-      if (i + 1 < count) await still(pressed("Next"));
+      if (i + 1 < count) await onward("Next", still);
     }
     return part.marks.reduce((a, b) => a + b, 0);
   }
@@ -562,7 +581,7 @@ const Quests = (() => {
     await series(realm, "guided", sets.length, still, i => (coach ? deal(sets[i][0], 0, "w", sets[i].slice(1)) : sets[i]), i => ({ intro: realm.guided.asks[i], coach }));
     P.guided = true;
     store();
-    await still(pressed("Finish"));
+    await onward("Finish", still);
     leave();
     sheet(`${realm.guided.title} complete!`, realm.guided.done, [["⚔ Begin the trials", () => trials(realm)], ...ways]);
   });
@@ -582,7 +601,7 @@ const Quests = (() => {
     P.trials = P.trials || pass;
     P.bestTrial = Math.max(P.bestTrial, firsts);
     store();
-    await still(pressed("Finish"));
+    await onward("Finish", still);
     leave();
     Sound.fanfare();
     const score = `You ${realm.puzzles ? "solved" : "won"} <b>${firsts} of ${rounds}</b> on the first try.`;
@@ -618,7 +637,7 @@ const Quests = (() => {
     if (firstWin) save.prizes[realm.prize.key] = true;
     store();
     if (firstWin) showPrizes();
-    await still(pressed("Finish"));
+    await onward("Finish", still);
     leave();
     if (win) {
       current = null;                   // this realm is free, so the map comes next

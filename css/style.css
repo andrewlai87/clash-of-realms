@@ -583,6 +583,11 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 #quest-panel .q-pips { grid-area: pips; margin: 0; }
 #quest-panel .q-say { grid-area: say; margin: 0; min-height: 0; }
 #quest-panel .btn-row { grid-area: row; flex-direction: column; min-width: 128px; }
+/* three buttons: the two for the puzzle side by side, so the panel stays as low as ever */
+@media (orientation: landscape) and (min-height: 561px) {
+  #quest-panel .btn-row.three { display: grid; grid-template-columns: 1fr 1fr; }
+  #quest-panel .btn-row.three .btn:last-child { grid-column: 1 / -1; }
+}
 @media (orientation: portrait) {
   #quest-panel { grid-template: "head row" auto "pips pips" auto "say say" 1fr / 1fr auto; min-height: 214px; align-content: stretch; }
   #quest-panel .btn-row { flex-direction: row-reverse; }
@@ -777,7 +782,11 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
   #status-panel { padding: 7px 14px; }
   .q-head .q-face { width: 48px; height: 48px; }
   #quest-panel .q-say { font-size: 16px; }
+  #quest-panel .btn-row.three .btn { padding-left: 12px; padding-right: 12px; }
   #orbit-hint { font-size: 12px; letter-spacing: 0; }
+}
+@media (max-width: 600px) and (orientation: portrait) {      /* three buttons get a line of their own */
+  #quest-panel:has(.three) { grid-template: "head" auto "pips" auto "say" 1fr "row" auto / 1fr; }
 }
 @media (max-height: 560px) and (orientation: landscape) {
   #dock { top: calc(var(--t) + var(--pad) + 6px); }

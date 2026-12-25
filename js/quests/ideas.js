@@ -276,7 +276,15 @@ const Ideas = (() => {
     },
     draw: () => "<b>Stalemate!</b> He isn't in check, but he can't move, so it's a draw. Always leave him a square until it's checkmate.",
     lost: name => `That left your ${name} unprotected, and he took it. Keep your big pieces <b>out of his reach</b>.`,
-    praise: (n, least) => `<b>Checkmate!</b> You did it in ${n} ${n === 1 ? "move" : "moves"}. ${n <= least ? "Nobody could do it faster!" : `The fastest way was ${least}.`}`,
+    // best: his fewest moves so far, when he plays the same siege again
+    praise: (n, least, best) => {
+      const did = `<b>Checkmate!</b> You did it in ${n} ${n === 1 ? "move" : "moves"}.`;
+      if (n <= least) return `${did} Nobody could do it faster!`;
+      if (!best) return `${did} The fastest way was ${least}.`;
+      if (best <= least) return `${did} Your best is ${best}, and nobody could beat that.`;
+      return `${did} ${n < best ? `That beats your ${best}!` : n > best ? `Your best is ${best}.` : "The same as your best."} The fastest way is ${least}.`;
+    },
+    rematch: (best, least) => `The same siege, from the start. ${best > least ? `Your best is ${best} moves. Can you do it in <b>${least}</b>?` : "Can you do it again?"}`,
     box: boxMark,
   };
 
