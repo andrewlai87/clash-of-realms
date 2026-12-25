@@ -193,7 +193,16 @@ const Quests = (() => {
     }
   }
   const leaveBtn = ["Back to my game", () => leave(), true];
-  const pressed = label => new Promise(r => buttons([[label, r], leaveBtn]));
+  const pressed = label => new Promise(r => { buttons([[label, r], leaveBtn]); waiting = ui.row.firstChild; });
+
+  // Tapping the board while the game waits for a button: point at the button.
+  let waiting = null;
+  addEventListener("pointerdown", e => {
+    if (!waiting || !waiting.isConnected || e.target.closest("button, .modal-overlay, #quest-panel")) return;
+    waiting.classList.remove("nudge");
+    void waiting.offsetWidth;            // restart the animation
+    waiting.classList.add("nudge");
+  }, true);
 
   function splash(text) {
     let el = $("quest-splash");

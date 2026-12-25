@@ -611,6 +611,11 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .q-say .q-ok, .q-say.good .q-ok { color: #9be58a; white-space: nowrap; }
 .q-say .q-no { color: #ff9270; white-space: nowrap; }
 .q-say b.q-go { color: #fff; }
+.btn.nudge { animation: nudge 0.7s ease-in-out; }
+@keyframes nudge {
+  25%, 75% { transform: scale(1.1); box-shadow: 0 0 22px rgba(255, 213, 118, 0.85); }
+  50% { transform: scale(1); }
+}
 
 #quest-splash {
   position: absolute;

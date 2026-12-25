@@ -6,7 +6,8 @@
  * moves to be made, `load` sets up a new position, and `mark` lights up an
  * idea (see Ideas.markFor). A realm is taught from its teacher's own side.
  *
- * The moves of the teacher's side are the player's to make. `turns` has one
+ * The moves of the teacher's side are the player's to make, and whenever it is
+ * his turn the step asks for one: never explain first and unlock the board later. `turns` has one
  * entry for each: `ask` invites the move, `miss` says why another one misses
  * the point (looked up by move, then by the kind of piece moved, then "other"),
  * `or` is a second right answer, and `same` holds moves that are just as good
@@ -30,8 +31,7 @@ const REALMS = [
           other: "That gives Nyx (Queen) time to run! I'm attacking her right now. <b>Take her with me!</b>" } },
       },
       steps: [
-        { say: "My secret is called a <b>fork</b>: one piece attacks <b>two targets at the same time</b>.", then: "Show me" },
-        { hint: "d5c7", say: "I'm on d5, and I can jump to c7. Before I go, look: what could I attack from there?" },
+        { hint: "d5c7", say: "My secret is called a <b>fork</b>: one piece attacks <b>two targets at the same time</b>. Look at c7. What could I attack from there?" },
         { play: "d5c7", mark: "fork", splash: "Fork!", say: "<b>Check!</b> And I'm attacking Nyx (Queen) too. Two targets, one Phoenix (Knight).", then: "What happens next?" },
         { play: "e8f8", mark: "fork", say: "A king in check must get safe first, so the Vampire Lord (King) ran. And Nyx (Queen) is still standing there…" },
         { play: "c7a6", fight: true, say: "Remember this: <b>forks with check are the strongest</b>, because the enemy must deal with the check first. And I'm not the only one who can do it. Any piece can fork, even a pawn!", then: "On to the puzzles!" },
@@ -71,8 +71,7 @@ const REALMS = [
           other: "Don't wait, or it might still get away! Who can <b>take</b> it right now?" } },
       },
       steps: [
-        { say: "My secret is called a <b>pin</b>: freeze a piece in place, so it can't run away.", then: "Show me" },
-        { hint: "f1b5", say: "I'm on f1, and I can reach b5. From there I'd look straight through the Wyvern (Knight), at the king behind it." },
+        { hint: "f1b5", say: "My secret is called a <b>pin</b>: freeze a piece in place, so it can't run away. From b5, I'd look straight through the Wyvern (Knight), at the king behind it." },
         { play: "f1b5", mark: "pin c6", splash: "Pinned!", say: "The Wyvern (Knight) is chained! If it flew away, its king would be in check, and <b>that's against the rules</b>.", then: "What happens next?" },
         { play: "e8d7", mark: "pin c6", say: "The Vampire Lord (King) runs over to protect it. But the Wyvern (Knight) still can't move…" },
         { play: "d4d5", mark: "pin c6", splash: "No escape!", say: "<b>When something is pinned, attack it again!</b> Even a little Halberdier (Pawn) will do.", then: "What happens next?" },
@@ -107,9 +106,7 @@ const REALMS = [
           other: "That gives him time to open a door. Strike now: send <b>me</b>, the Treant (Rook), to <b>e8</b>!" } },
       },
       steps: [
-        { say: "Walls keep enemies out. But they can also keep a king <b>in</b>.", then: "Show me" },
-        { mark: "trap", say: "Look at the Vampire Lord (King). His own Legionnaires (Pawns) block every step forward. He can only shuffle along his back row.", then: "And then?" },
-        { hint: "e1e8", say: "That row is called the <b>back rank</b>. Nobody is guarding it, and I can reach it from e1." },
+        { mark: "trap", hint: "e1e8", say: "Walls can also keep a king <b>in</b>. His own Legionnaires (Pawns) block every step forward, and nobody is guarding his back row, the <b>back rank</b>." },
         { play: "e1e8", mark: "trap", splash: "Checkmate!", crash: true, say: "<b>Checkmate!</b> He can't go forward, and I cover his whole row. This is a <b>back-rank mate</b>.", then: "How do I stay safe?" },
         { hint: "g1h2", say: "Now look at your own High King. One Halberdier (Pawn) stepped up to h3, so there's an open door at h2. <b>Give your king a way out</b>, and this can't happen to you.", then: "On to the puzzles!" },
       ],
@@ -144,8 +141,7 @@ const REALMS = [
           other: "Don't give her time to run! The Seraph (Queen) is at the far end of my line, on <b>b2</b>." } },
       },
       steps: [
-        { say: "So, you came. Today you lead <b>my</b> army, general. Look closely: the High King and his Seraph (Queen) are standing <b>in one line</b>.", then: "I see it!" },
-        { hint: "d8h8", say: "He's in front, and she's behind him. From h8, I can strike straight down that line." },
+        { hint: "d8h8", say: "Today you lead <b>my</b> army, general. Look: the High King and his Seraph (Queen) are standing <b>in one line</b>. He's in front, and she's behind him." },
         { play: "d8h8", mark: "skewer h8b2", splash: "Skewer!", say: "<b>Check!</b> He's a king, so he <b>has</b> to move out of the way. And who is standing behind him?", then: "What happens next?" },
         { play: "e5e4", mark: "skewer h8b2", say: "He ran. And now there's nothing between me and the Seraph (Queen)." },
         { play: "h8b2", fight: true, say: "A <b>skewer</b> is a pin turned around. In a pin, the small piece is in front and it's stuck. In a skewer, <b>the big piece is in front, and it has to run</b>. Queens, rooks and bishops can all do it.", then: "On to the puzzles!" },
@@ -181,8 +177,7 @@ const REALMS = [
           other: "That gives Nyx (Queen) time to run! The <b>Phoenix (Knight)</b> is attacking her right now." } },
       },
       steps: [
-        { say: "I'm on e2, looking straight up at the Vampire Lord (King). But the Phoenix (Knight) is standing in my way. Or is she <b>hiding my sword?</b>", then: "Show me" },
-        { say: "If she jumps away, I give check without moving at all. So she can land <b>anywhere she likes</b>. Where would she do the most damage?" },
+        { say: "I'm on e2, looking up at the Vampire Lord (King), and the Phoenix (Knight) is <b>hiding my sword</b>. If she jumps away, I give check without moving! So where would she do the most damage?" },
         { play: "e5c6", mark: "reveal e5c6", splash: "Surprise!", say: "<b>Check</b>, from me! And look where the Phoenix (Knight) landed: she's attacking Nyx (Queen). <b>That's two attacks in one move.</b>", then: "What happens next?" },
         { play: "e8f8", mark: "fork", say: "The Vampire Lord (King) had to get out of check, so he had no time to save Nyx (Queen)." },
         { play: "c6d8", fight: true, say: "That's a <b>discovered attack</b>. When one piece is standing in front of another, ask: <b>what happens if it steps aside?</b> And watch out, because the enemy can hide a blade too.", then: "On to the puzzles!" },
@@ -218,8 +213,7 @@ const REALMS = [
           other: "He can still slip away. Your <b>Treant (Rook)</b> has a clear road. Where can he give check?" } },
       },
       steps: [
-        { say: "The hardest thing a king ever does is let go of something he loves. Look at the Vampire Lord (King), tucked away in his corner. How do we get in?", then: "Break the door?" },
-        { hint: "h5h7", say: "The Seraph (Queen) can take on h7. But then he takes <b>her</b>! That sounds terrible. So before we decide, let's look <b>one move further</b>." },
+        { hint: "h5h7", say: "The Vampire Lord (King) is hiding in his corner. The Seraph (Queen) can take on h7, but then he takes <b>her</b>! Sounds terrible? Let's look <b>one move further</b>." },
         { play: "h5h7", mark: "gift h7", splash: "Sacrifice!", say: "<b>Check!</b> She's giving herself up. He has no other move, so he <b>must</b> take her.", then: "What happens next?" },
         { play: "h8h7", say: "Now he's out in the open. The Phoenix (Knight) guards his way out, and his own Legionnaire (Pawn) blocks the rest. Who can reach him?" },
         { play: "d3h3", splash: "Checkmate!", crash: true, say: "<b>Checkmate!</b> We gave up our strongest piece and won the whole battle.", then: "Can I always do that?" },
@@ -254,9 +248,7 @@ const REALMS = [
       },
       steps: [
         { say: "Every enemy move has a reason. So before you do anything, ask one question: <b>what do they want?</b>", then: "Show me" },
-        { play: "a5c7", say: "Nyx (Queen) just slid over to c7. She didn't take anything. She didn't give check. So why did she move?", then: "What does she want?" },
-        { mark: "threat! c7h2", splash: "Danger!", say: "There! She wants to strike at h2, right beside our king. The Wyvern (Knight) is backing her up, so it would be <b>checkmate</b>.", then: "What can we do?" },
-        { hint: "g2g3", mark: "threat! c7h2", say: "There are three ways to stop a threat: <b>take</b> the attacker, <b>block</b> its path, or <b>move</b> out of danger. Here, a Halberdier (Pawn) can block." },
+        { play: "a5c7", hint: "g2g3", mark: "threat! c7h2", splash: "Danger!", say: "Nyx (Queen) wants to strike at h2, and that would be <b>checkmate</b>! To stop a threat, <b>take</b> the attacker, <b>block</b> its path, or <b>move</b> out of danger." },
         { play: "g2g3", mark: "shield g1", splash: "Safe!", say: "Her path is closed. Remember: <b>look at their move before you think about yours</b>. It takes one second, and it wins battles.", then: "On to the puzzles!" },
       ],
     },
