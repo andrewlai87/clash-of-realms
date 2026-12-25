@@ -662,6 +662,15 @@
       refreshMarkers();
     },
 
+    // remember a position, to come back to it later
+    keep: () => ({ g: copyOf(game), lastMove: state.lastMove }),
+    restore(kept) {
+      Object.assign(game, copyOf(kept.g));
+      Object.assign(state, { lastMove: kept.lastMove, selected: null, hint: null, mark: null });
+      Board3D.syncTo(game);
+      refreshMarkers();
+    },
+
     lock(on) { quest.locked = on; if (on) state.selected = null; refreshMarkers(); },
     show(marks) { Object.assign(state, marks); refreshMarkers(); },
   };

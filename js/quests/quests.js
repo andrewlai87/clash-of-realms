@@ -278,6 +278,8 @@ const Quests = (() => {
     for (let ply = 1; ply < p.moves.length; ply += 2) {
       const want = Tactics.findMove(g, p.moves[ply]);
       let level = 0;                   // how far down the hint ladder we are, for this move
+      const burning = p.key > 0 && ply > p.key ? [() => show(idea.after(p, g))] : [];      // the idea, still working
+      let lit = [...burning];          // everything lit up right now
       if (ply === 1) say(intro || (secret ? "Your move. What do you see?" : idea.ask(p, g)));
       else right(secret && (ply <= p.key || p.kind === "back" || p.kind === "pawn") ? "Keep going." : idea.next(p, ply, want));
 
@@ -288,15 +290,27 @@ const Quests = (() => {
           if (level === 1) {
             const h = secret ? { text: "Try them in this order: <b>checks, captures, threats</b>. What does each one do?" } : idea.hint(p, ply, g, want);
             say(h.text);
-            if (h.mark) show(h.mark);
+            if (h.mark) { show(h.mark); lit.push(() => show(h.mark)); }
           }
-          if (level === 2) { say(`Look at your <b>${nameAt(want.from)}</b>.`); Realm.show({ hint: { from: want.from, to: null } }); }
-          if (level === 3) { say(`Move the <b>${nameAt(want.from)}</b> to <b>${Engine.sqName(want.to)}</b>. Can you see why?`); Realm.show({ hint: want }); }
+          const from = want.from;
+          if (level === 2) { say(`Look at your <b>${nameAt(from)}</b>.`); Realm.show({ hint: { from, to: null } }); lit.push(() => Realm.show({ hint: { from, to: null } })); }
+          if (level === 3) { say(`Move the <b>${nameAt(from)}</b> to <b>${Engine.sqName(want.to)}</b>. Can you see why?`); Realm.show({ hint: want }); lit.push(() => Realm.show({ hint: want })); }
         };
-        buttons(hints || misses ? [["💡 Hint", hint], leaveBtn] : [leaveBtn]);
-        const move = await still(new Promise(r => { Realm.enter(r); Realm.lock(false); }));
+        const move = await still(new Promise(r => {
+          buttons([...(hints || misses ? [["💡 Hint", hint]] : []), ["↻ Watch again", () => r(null), true], leaveBtn]);
+          Realm.enter(r);
+          Realm.lock(false);
+        }));
         Realm.lock(true);
         buttons([leaveBtn]);
+        if (!move) {                   // the enemy's last move once more: it is often the clue, and looking is free
+          hide();
+          Realm.rewind(1);
+          await still(sleep(700));
+          await still(Realm.play(Tactics.findMove(g, p.moves[ply - 1]), false));
+          for (const light of lit) light();
+          continue;
+        }
 
         const victim = g.board[move.to];
         const uci = uciOf(move), solved = uci === uciOf(want) || !!p.good && p.good.includes(uci) || isMate(g, move);     // any checkmate is a right answer
@@ -317,7 +331,8 @@ const Quests = (() => {
         wrong(why.text);
         await still(pressed("Try again"));
         Realm.rewind(why.back);
-        if (p.key > 0 && ply > p.key) show(idea.after(p, g));
+        lit = [...burning];
+        for (const light of lit) light();
       }
 
       if (g.status().reason === "checkmate") {
@@ -381,12 +396,23 @@ const Quests = (() => {
         if (level === 2) { say(`Look at your <b>${nameAt(want.from)}</b>.`); Realm.show({ hint: { from: want.from, to: null } }); }
         if (level === 3) { say(`Move the <b>${nameAt(want.from)}</b> to <b>${Engine.sqName(want.to)}</b>. Can you see why?`); Realm.show({ hint: want }); }
       };
-      buttons(hints || misses ? [["💡 Hint", hint], leaveBtn] : [leaveBtn]);
       const before = Mating.yours(g.board, me), was = Mating.box(g.board, me).length;
-      const move = await still(new Promise(r => { Realm.enter(r); Realm.lock(false); }));
+      const move = await still(new Promise(r => {
+        buttons([...(hints || misses ? [["💡 Hint", hint]] : []), ...(hints && n ? [["↩ Undo", () => r(null), true]] : []), leaveBtn]);
+        Realm.enter(r);
+        Realm.lock(false);
+      }));
       Realm.lock(true);
       buttons([leaveBtn]);
       hide();
+      if (!move) {                     // his last move and the reply; like a hint, it helps, so it isn't a first try
+        helped++;
+        Realm.rewind(2);
+        n--;
+        Sound.creak();
+        say("You're back before that move. <b>What else could you try?</b>");
+        continue;
+      }
       await still(Realm.play(move, false));
       n++;
       const st = g.status();
@@ -445,10 +471,35 @@ const Quests = (() => {
 
   // The teacher explains and the enemy replies by itself, but every move of his own
   // side is his to make. Right or wrong, he hears about it, and why.
-  const lesson = realm => stage(async still => {
-    const L = realm.lesson, g = Realm.game, side = realm.teacher[1];
-    let text = "", mark = null, arrow = null;                  // what's on show while he thinks
+  //
+  // A lesson is a row of beats: set up a board, move, tell, and wait for him to read.
+  // It stops wherever he has something to do, and each stop is kept, so that
+  // "Previous" can take him back to it with the board as it was.
+  function beatsOf(L, side) {
+    const beats = [{ load: L.fen }];
+    let turn = L.fen.split(" ")[1];
+    L.steps.forEach((s, i) => {
+      const next = L.steps[i + 1];
+      if (s.load) { beats.push({ load: s.load }); turn = s.load.split(" ")[1]; }
+      (s.play ? s.play.split(" ") : []).forEach((u, n) => {
+        beats.push(turn === side ? { his: u, fight: !!s.fight, ask: n ? L.turns[u].ask : "" } : { enemy: u });
+        turn = Engine.other(turn);
+      });
+      const go = next && next.play && !next.load && turn === side ? L.turns[next.play.split(" ")[0]].ask : "";
+      beats.push({ tell: s, go });
+      if (!go) beats.push({ wait: s.then });
+    });
+    return beats;
+  }
 
+  const lesson = realm => stage(async still => {
+    const L = realm.lesson, g = Realm.game, side = realm.teacher[1], beats = beatsOf(L, side);
+    const stops = [], BACK = {};
+    let text = "", mark = null, arrow = null, made = false;    // what's on show while he thinks; has he moved since the last page?
+    const previous = r => (stops.length > 1 ? [["‹ Previous", () => r(BACK), true]] : []);
+    const point = () => Realm.show({ hint: arrow && { from: Engine.sqIndex(arrow.slice(0, 2)), to: Engine.sqIndex(arrow.slice(2)) } });
+
+    // his move: resolves BACK if he would rather look at the last page again
     const his = async (u, fight) => {
       const T = L.turns[u], want = Tactics.findMove(g, u);
       let misses = 0, shown = arrow === u;
@@ -456,13 +507,14 @@ const Quests = (() => {
         const move = await still(new Promise(r => {
           const help = () => {
             if (shown) Realm.show({ hint: want });
-            buttons([shown ? ["Show me", () => r(want), true] : ["💡 Hint", () => { shown = true; help(); }, true], leaveBtn]);
+            buttons([shown ? ["Show me", () => r(want), true] : ["💡 Hint", () => { shown = true; help(); }, true], ...previous(r), leaveBtn]);
           };
           help();
           Realm.enter(r);
           Realm.lock(false);
         }));
         Realm.lock(true);
+        if (move === BACK) return BACK;
         buttons([leaveBtn]);
         const uci = uciOf(move), kind = g.board[move.from][1], victim = g.board[move.to];
         const good = uci === u || uci === T.or || isMate(g, move);
@@ -494,38 +546,56 @@ const Quests = (() => {
     panel({ title: L.title, teacher: realm.teacher });
     ui.side.textContent = realm.who;
     hide();
-    await still(Realm.load(L.fen, side));
-    for (let i = 0; i < L.steps.length; i++) {
-      const s = L.steps[i], next = L.steps[i + 1], moves = s.play ? s.play.split(" ") : [];
-      let made = false;                                        // has he moved in this step?
-      if (s.load) await still(Realm.load(s.load, side));
-      for (const u of moves) {
-        if (g.turn === side) {
-          if (u !== moves[0]) {
-            text = L.turns[u].ask;
-            if (made) right(text); else say(text);
-          }
-          await his(u, !!s.fight);
-          made = true;
-          mark = arrow = null;
-        } else {
-          buttons([leaveBtn]);
-          hide();
-          await still(Realm.play(Tactics.findMove(g, u), false));
-        }
+    for (let at = 0, again = false; at < beats.length;) {
+      const b = beats[at];
+      if (b.load) await still(Realm.load(b.load, side));
+      if (b.enemy) {
+        buttons([leaveBtn]);
+        hide();
+        mark = arrow = null;           // the picture has changed
+        await still(Realm.play(Tactics.findMove(g, b.enemy), false));
       }
-      hide();
-      mark = s.mark ? Ideas.markFor(s.mark, g) : null;
-      arrow = s.hint || null;
-      Realm.show({ hint: arrow && { from: Engine.sqIndex(arrow.slice(0, 2)), to: Engine.sqIndex(arrow.slice(2)) } });
-      if (mark) show(mark, !!s.splash);
-      if (s.splash) splash(s.splash);
-      else if (made) Sound.magic();
-      if (s.crash) crash();
-      const go = next && next.play && !next.load && g.turn === side ? L.turns[next.play.split(" ")[0]].ask : "";
-      text = s.say + (go && " " + go);
-      if (made) right(text); else say(text);
-      if (!go) await still(pressed(s.then));
+      if (b.tell) {
+        const s = b.tell;
+        hide();
+        mark = s.mark ? Ideas.markFor(s.mark, g) : null;
+        arrow = s.hint || null;
+        point();
+        if (mark) show(mark, !!s.splash);
+        if (s.splash) splash(s.splash);
+        else if (made) Sound.magic();
+        if (s.crash) crash();
+        text = s.say + (b.go && " " + b.go);
+        if (made) right(text); else say(text);
+        made = false;
+      }
+      if (b.his || b.wait) {
+        if (b.ask && !again) {
+          text = b.ask;
+          if (made) right(text); else say(text);
+        }
+        if (!again) stops.push({ at, text, mark, arrow, kept: Realm.keep() });
+        const answer = b.his ? await his(b.his, b.fight) : await still(new Promise(r => {
+          buttons([[b.wait, r], ...previous(r), leaveBtn]);
+          waiting = ui.row.firstChild;
+        }));
+        if (answer === BACK) {
+          stops.pop();
+          const to = stops[stops.length - 1];
+          ({ at, text, mark, arrow } = to);
+          hide();
+          splash(null);
+          Realm.restore(to.kept);
+          point();
+          if (mark) show(mark);
+          say(text);
+          again = true;
+          continue;
+        }
+        again = false;
+        if (b.his) { made = true; mark = arrow = null; }
+      }
+      at++;
     }
     progress(realm).story = true;
     store();

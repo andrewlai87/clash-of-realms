@@ -590,6 +590,13 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
   #quest-panel .btn-row.three { display: grid; grid-template-columns: 1fr 1fr; }
   #quest-panel .btn-row.three .btn:last-child { grid-column: 1 / -1; }
 }
+#quest-panel .btn { white-space: nowrap; }
+@media (max-width: 1100px) {                                 /* smaller iPads: leave the width to the words */
+  #quest-panel { column-gap: 16px; }
+  #quest-panel .btn-row { gap: 8px; }
+  #quest-panel .btn-row.three .btn { padding-left: 10px; padding-right: 10px; font-size: 15px; }
+}
+@media (max-width: 1100px) and (orientation: landscape) { #quest-panel { grid-template-columns: 226px 1fr auto; } }
 @media (orientation: portrait) {
   #quest-panel { grid-template: "head row" auto "pips pips" auto "say say" 1fr / 1fr auto; min-height: 214px; align-content: stretch; }
   #quest-panel .btn-row { flex-direction: row-reverse; }
@@ -784,16 +791,20 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
   #status-panel { padding: 7px 14px; }
   .q-head .q-face { width: 48px; height: 48px; }
   #quest-panel .q-say { font-size: 16px; }
-  #quest-panel .btn-row.three .btn { padding-left: 12px; padding-right: 12px; }
+  #quest-panel .btn-row.three .btn { padding-left: 9px; padding-right: 9px; font-size: 14px; }
   #orbit-hint { font-size: 12px; letter-spacing: 0; }
 }
 @media (max-width: 600px) and (orientation: portrait) {      /* three buttons get a line of their own */
   #quest-panel:has(.three) { grid-template: "head" auto "pips" auto "say" 1fr "row" auto / 1fr; }
+  #quest-panel .btn-row.three { gap: 6px; flex-wrap: wrap; }       /* long labels take a second line */
+  #quest-panel .btn-row.three .btn { flex: 1 1 auto; padding-left: 5px; padding-right: 5px; font-size: 13px; }
 }
 @media (max-height: 560px) and (orientation: landscape) {
   #dock { top: calc(var(--t) + var(--pad) + 6px); }
-  #quest-panel { min-height: 92px; padding: 7px 12px; grid-template-columns: 200px 1fr auto; }
-  #quest-panel .btn-row { flex-direction: row-reverse; }
+  #quest-panel { min-height: 104px; padding: 7px 12px; grid-template-columns: 200px 1fr auto; }
+  #quest-panel .btn-row { gap: 6px; }
+  #quest-panel .btn-row.three { display: grid; grid-template-columns: 1fr 1fr; }
+  #quest-panel .btn-row.three .btn:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 560px) {
   .questing #status-panel { left: var(--l); transform: none; }          /* the 2D button sits beside Menu here */
