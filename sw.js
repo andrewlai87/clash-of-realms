@@ -133,6 +133,27 @@ async function tidy() {
 
 const DEV = self.location.hostname === "localhost";
 
+// While developing, a stopped server must say so: quietly showing the offline
+// copy looks just like a game whose changes didn't work. (The live game does
+// show its offline copy.) The page comes back by itself with the server.
+const STOPPED = `<!DOCTYPE html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local server stopped</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;
+padding:24px;box-sizing:border-box;background:#171224;color:#f0e6d0;font:18px/1.5 Georgia,serif}
+h1{color:#e8c66a;font-size:28px;margin:0 0 8px}p{margin:4px 0}</style>
+<h1>The local server isn't running</h1>
+<p>Start it again and the game will open here by itself.</p>
+<p>Your saved game and progress are safe.</p>
+<script>setInterval(() => fetch("sw.js", { method: "HEAD", cache: "no-store" })
+  .then(r => { if (r.ok) location.reload(); }, () => {}), 2000);</script></html>`;
+
+function offline(req) {
+  if (DEV && req.mode === "navigate")
+    return new Response(STOPPED, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  return caches.match(req, { ignoreSearch: true });
+}
+
 function isAsset(url) {
   // while developing locally, always fetch fresh so replaced models show up
   if (DEV) return false;
@@ -164,7 +185,7 @@ self.addEventListener("fetch", e => {
           caches.open(VERSION).then(c => c.put(req, copy));
         }
         return resp;
-      }).catch(() => caches.match(req, { ignoreSearch: true }))
+      }).catch(() => offline(req))
     );
   }
 });
