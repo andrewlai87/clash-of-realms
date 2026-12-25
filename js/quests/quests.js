@@ -178,6 +178,10 @@ const Quests = (() => {
 
   const say = (html, tone) => { ui.say.innerHTML = html; ui.say.className = "q-say " + (tone || ""); };
 
+  // the verdict on a move comes first, so there is never a doubt
+  const right = (html, word = "Correct!") => say(`<b class="q-ok">✓ ${word}</b> ${html}`, "good");
+  const wrong = html => say(`<b class="q-no">✗ Not quite.</b> ${html}`, "bad");
+
   function buttons(list) {
     ui.row.innerHTML = "";
     for (const [label, fn, ghost] of list) {
@@ -221,12 +225,16 @@ const Quests = (() => {
   // the army rattles when a king falls
   function crash() { Board3D.shake(0.3); Sound.boom(); Sound.woodCrack(); }
 
-  // Why was that move wrong? Plays the enemy's punishment when there is a real one.
-  async function explainMiss(p, ply, move, took, still) {
+  const uciOf = m => Engine.sqName(m.from) + Engine.sqName(m.to) + (m.promo || "");
+  function isMate(g, move) { g.make(move); const mate = g.status().reason === "checkmate"; g.undo(); return mate; }
+
+  // Why was that move wrong? Plays the enemy's punishment when there is a real one,
+  // and otherwise says what `slip` does. `took`: the worth of what the move captured.
+  async function explainMiss(slip, took, still) {
     const g = Realm.game;
     const st = g.status();
     if (st.over) return { text: "That ends the battle in a draw, and you had a winning move. Look again.", back: 1 };
-    const mates = g.legalMoves().find(m => { g.make(m); const over = g.status().reason === "checkmate"; g.undo(); return over; });
+    const mates = g.legalMoves().find(m => isMate(g, m));
     if (mates) {
       await still(Realm.play(mates, false));
       return { text: "Careful! That lets the enemy checkmate you.", back: 2 };
@@ -237,10 +245,10 @@ const Quests = (() => {
     if (victim && Tactics.winsMaterial(g, reply) && Tactics.VALUE[victim[1]] > Math.max(1, took)) {
       const name = NAMES[victim];
       await still(Realm.play(reply, false));
-      return { text: `That loses your ${name}. Before you move, ask: <b>what can they take?</b>`, back: 2 };
+      return { text: `That loses ${name.startsWith("Nyx") ? name : `your ${name}`}. Before you move, ask: <b>what can they take?</b>`, back: 2 };
     }
     if (took && Tactics.VALUE.n <= took) return { text: "You won something, but there's an even better move.", back: 1 };
-    return { text: Ideas[p.kind].slip(p, ply, move, g), back: 1 };
+    return { text: slip(), back: 1 };
   }
 
   // Resolves { clean, helped }. `secret`: don't say what kind of puzzle it is.
@@ -260,7 +268,7 @@ const Quests = (() => {
       const want = Tactics.findMove(g, p.moves[ply]);
       let level = 0;                   // how far down the hint ladder we are, for this move
       if (ply === 1) say(intro || (secret ? "Your move. What do you see?" : idea.ask(p, g)));
-      else say(secret && (ply <= p.key || p.kind === "back" || p.kind === "pawn") ? "Good! Keep going." : idea.next(p, ply, want), "good");
+      else right(secret && (ply <= p.key || p.kind === "back" || p.kind === "pawn") ? "Keep going." : idea.next(p, ply, want));
 
       for (;;) {
         const hint = () => {
@@ -280,14 +288,13 @@ const Quests = (() => {
         buttons([leaveBtn]);
 
         const victim = g.board[move.to];
-        let right = move.from === want.from && move.to === want.to && (move.promo || null) === (want.promo || null) || !!p.good && p.good.includes(Engine.sqName(move.from) + Engine.sqName(move.to) + (move.promo || ""));
-        if (!right) { g.make(move); right = g.status().reason === "checkmate"; g.undo(); }     // any checkmate is a right answer
+        const uci = uciOf(move), solved = uci === uciOf(want) || !!p.good && p.good.includes(uci) || isMate(g, move);     // any checkmate is a right answer
         const lastPly = ply + 2 >= p.moves.length;
         hide();
         was = g.board.slice();
         made = move;
 
-        if (right) {
+        if (solved) {
           if (victim) last = victim;
           await still(Realm.play(move, Realm.battles && lastPly));       // save the full battle for the winning blow
           break;
@@ -295,8 +302,8 @@ const Quests = (() => {
         misses++;
         await still(Realm.play(move, false));
         Sound.creak();
-        const why = await still(explainMiss(p, ply, move, victim ? Tactics.VALUE[victim[1]] : 0, still));
-        say(why.text, "bad");
+        const why = await still(explainMiss(() => idea.slip(p, ply, move, g), victim ? Tactics.VALUE[victim[1]] : 0, still));
+        wrong(why.text);
         await still(pressed("Try again"));
         Realm.rewind(why.back);
         if (p.key > 0 && ply > p.key) show(idea.after(p, g));
@@ -315,7 +322,7 @@ const Quests = (() => {
         found = end ? idea.done(p, g, made, was) : idea.key(p, g);
         show(found.mark, true);
         splash(found.splash);
-        say(found.text, "good");
+        right(found.text);
         await still(reading(2600));
       }
       if (ply + 1 < p.moves.length) {
@@ -327,7 +334,7 @@ const Quests = (() => {
     if (g.status().reason !== "checkmate") hide();
     const clean = !misses && !helped;
     Sound.magic();
-    say((found ? found.praise : idea.end(last)) + (clean ? "" : " That one took a second look, and that's how you learn it."), "good");
+    right((found ? found.praise : idea.end(last)) + (clean ? "" : " That one took a second look, and that's how you learn it."), "Solved!");
     record(realm, p, clean, helped && !misses);
     return { clean };
   }
@@ -425,25 +432,89 @@ const Quests = (() => {
   // every finishing screen offers both (the board is already back by then)
   const ways = [["All realms", openMap, true], ["Back to my game", () => {}, true]];
 
+  // The teacher explains and the enemy replies by itself, but every move of his own
+  // side is his to make. Right or wrong, he hears about it, and why.
   const lesson = realm => stage(async still => {
     const L = realm.lesson, g = Realm.game, side = realm.teacher[1];
+    let text = "", mark = null, arrow = null;                  // what's on show while he thinks
+
+    const his = async (u, fight) => {
+      const T = L.turns[u], want = Tactics.findMove(g, u);
+      let misses = 0, shown = arrow === u;
+      for (;;) {
+        const move = await still(new Promise(r => {
+          const help = () => {
+            if (shown) Realm.show({ hint: want });
+            buttons([shown ? ["Show me", () => r(want), true] : ["💡 Hint", () => { shown = true; help(); }, true], leaveBtn]);
+          };
+          help();
+          Realm.enter(r);
+          Realm.lock(false);
+        }));
+        Realm.lock(true);
+        buttons([leaveBtn]);
+        const uci = uciOf(move), kind = g.board[move.from][1], victim = g.board[move.to];
+        const good = uci === u || uci === T.or || isMate(g, move);
+        hide();
+        Realm.show({ hint: null });
+        await still(Realm.play(move, good && fight && Realm.battles));
+        if (good) return;
+        if (T.same && T.same[uci]) {                           // just as good, but the lesson goes the other way
+          Sound.magic();
+          right(T.same[uci], "That works too!");
+          await still(pressed("Go back"));
+          Realm.rewind(1);
+        } else {
+          misses++;
+          Sound.creak();
+          const slip = () => (T.miss[kind] || T.miss.other).replace("{box}", () => Mating.box(g.board, side).length);
+          const why = T.miss[uci] ? { text: T.miss[uci], back: 1 } : await still(explainMiss(slip, victim ? Tactics.VALUE[victim[1]] : 0, still));
+          wrong(why.text);
+          await still(pressed("Try again"));
+          Realm.rewind(why.back);
+        }
+        if (misses > 1) shown = true;
+        say(text);
+        if (mark) show(mark);
+      }
+    };
+
     current = realm;
     panel({ title: L.title, teacher: realm.teacher });
     ui.side.textContent = realm.who;
     hide();
     await still(Realm.load(L.fen, side));
-    for (const s of L.steps) {
-      hide();
-      Realm.show({ hint: null });
+    for (let i = 0; i < L.steps.length; i++) {
+      const s = L.steps[i], next = L.steps[i + 1], moves = s.play ? s.play.split(" ") : [];
+      let made = false;                                        // has he moved in this step?
       if (s.load) await still(Realm.load(s.load, side));
-      if (s.play) buttons([leaveBtn]);
-      for (const u of s.play ? s.play.split(" ") : []) await still(Realm.play(Tactics.findMove(g, u), !!s.fight && Realm.battles));
-      if (s.hint) Realm.show({ hint: { from: Engine.sqIndex(s.hint.slice(0, 2)), to: Engine.sqIndex(s.hint.slice(2)) } });
-      if (s.mark) show(Ideas.markFor(s.mark, g), !!s.splash);
+      for (const u of moves) {
+        if (g.turn === side) {
+          if (u !== moves[0]) {
+            text = L.turns[u].ask;
+            if (made) right(text); else say(text);
+          }
+          await his(u, !!s.fight);
+          made = true;
+          mark = arrow = null;
+        } else {
+          buttons([leaveBtn]);
+          hide();
+          await still(Realm.play(Tactics.findMove(g, u), false));
+        }
+      }
+      hide();
+      mark = s.mark ? Ideas.markFor(s.mark, g) : null;
+      arrow = s.hint || null;
+      Realm.show({ hint: arrow && { from: Engine.sqIndex(arrow.slice(0, 2)), to: Engine.sqIndex(arrow.slice(2)) } });
+      if (mark) show(mark, !!s.splash);
       if (s.splash) splash(s.splash);
+      else if (made) Sound.magic();
       if (s.crash) crash();
-      say(s.say);
-      await still(pressed(s.then));
+      const go = next && next.play && !next.load && g.turn === side ? L.turns[next.play.split(" ")[0]].ask : "";
+      text = s.say + (go && " " + go);
+      if (made) right(text); else say(text);
+      if (!go) await still(pressed(s.then));
     }
     progress(realm).story = true;
     store();

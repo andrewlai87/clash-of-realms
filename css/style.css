@@ -608,6 +608,9 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .q-say { margin: 14px 0 0; min-height: 5.6em; font-size: 18px; line-height: 1.38; color: var(--parchment); }
 .q-say.good b { color: #ffd576; }
 .q-say.bad { color: #ffc9b5; }
+.q-say .q-ok, .q-say.good .q-ok { color: #9be58a; white-space: nowrap; }
+.q-say .q-no { color: #ff9270; white-space: nowrap; }
+.q-say b.q-go { color: #fff; }
 
 #quest-splash {
   position: absolute;

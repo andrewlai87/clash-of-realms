@@ -77,7 +77,7 @@ const Ideas = (() => {
 
   const fork = {
     ask: () => "Your move. Find the fork.",
-    next: (p, ply) => (ply > p.key ? "They could only save one. <b>Take your prize!</b>" : "Good! Keep going."),
+    next: (p, ply) => (ply > p.key ? "They could only save one. <b>Take your prize!</b>" : "Keep going."),
     hint: (p, ply) => ({ text: ply < p.key ? "The fork isn't there yet. Look for a check or a capture that pulls an enemy onto a worse square."
       : ply > p.key ? "Your fork worked. Which target is still there to take?"
       : "Which of your pieces could attack <b>two targets at once</b>? Try the checks first." }),
@@ -94,7 +94,7 @@ const Ideas = (() => {
 
   const pin = {
     ask: p => ({ make: "Your move. Find the pin.", pile: "Your move. One of their pieces is pinned. Make the most of it!", free: "Your move. One of their guards is pinned. What does that let you do?" })[p.use],
-    next: (p, ply, want) => (ply < p.key || p.use === "free" ? "Good! Keep going." : want.to === p.pin ? "It's still stuck there. <b>Take your prize!</b>" : "It got loose, but look where it landed. <b>Can you win it?</b>"),
+    next: (p, ply, want) => (ply < p.key || p.use === "free" ? "Keep going." : want.to === p.pin ? "It's still stuck there. <b>Take your prize!</b>" : "It got loose, but look where it landed. <b>Can you win it?</b>"),
     hint(p, ply, g, want) {
       if (ply < p.key) return { text: "Set it up first. Look for a check or a capture that forces them to move." };
       if (ply > p.key && p.use === "free") return { text: "You're winning. Look at your checks and captures." };
@@ -120,7 +120,7 @@ const Ideas = (() => {
 
   const skewer = {
     ask: () => "Your move. Find the skewer.",
-    next: (p, ply) => (ply > p.key ? "The big one stepped aside. <b>Take what was hiding behind!</b>" : "Good! Keep going."),
+    next: (p, ply) => (ply > p.key ? "The big one stepped aside. <b>Take what was hiding behind!</b>" : "Keep going."),
     hint: (p, ply) => ({ text: ply < p.key ? "The skewer isn't there yet. Look for a check or a capture that lines two of them up."
       : ply > p.key ? "Somebody was standing behind the piece that just moved. Can you take it?"
       : "Look for <b>two enemy pieces in one line</b>, with the bigger one in front. Who could hit them both?" }),
@@ -136,7 +136,7 @@ const Ideas = (() => {
 
   const reveal = {
     ask: () => "Your move. One of your pieces is hiding behind another. <b>Find the surprise!</b>",
-    next: (p, ply) => (ply > p.key ? "They couldn't stop both. <b>Take your prize!</b>" : "Good! Keep going."),
+    next: (p, ply) => (ply > p.key ? "They couldn't stop both. <b>Take your prize!</b>" : "Keep going."),
     hint: (p, ply) => ({ text: ply < p.key ? "The surprise isn't ready yet. Look for a check or a capture that sets it up."
       : ply > p.key ? (p.use === "check" ? "The king had to deal with the check. What is the piece that moved attacking now?" : "Your hidden piece still has its target. Who can take it?")
       : p.use === "check" ? "Which of your pieces is standing <b>between your own piece and their king</b>? Where could it jump to do the most damage?"
@@ -194,7 +194,7 @@ const Ideas = (() => {
 
   const hang = {
     ask: () => "Your move. What do you see?",
-    next: () => "Good! Keep going.",
+    next: () => "Keep going.",
     hint: () => ({ text: "Is anything of theirs unprotected?" }),
     slip: () => GENERAL,
     end: last => `<b>Free piece!</b> Nothing was protecting ${last ? the(NAMES[last]) : "that piece"}. Always look for undefended pieces.`,
@@ -232,7 +232,7 @@ const Ideas = (() => {
 
   const pawn = {
     ask: p => ({ run: "Your move. This is a race to the far side. Every step counts!", lead: "Your move. Your pawn can't do this alone. <b>Where should your king go?</b>", catch: "Your move. Their pawn is dangerous. <b>Send your king to stop it!</b>" })[p.use],
-    next: () => "Good! Keep going.",
+    next: () => "Keep going.",
     hint: (p, ply, g, want) => (g.board[want.from][1] === "p"
       ? { text: "Count the steps to the far side. Can their king get there in time?", mark: { type: "march", from: want.from, to: goalOf(g, want.from) } }
       : { text: p.use === "catch" ? "Kings are strong in the endgame. Which step brings yours <b>closer to their pawn</b>?" : "Your king is a bodyguard. Which step <b>clears the road</b> or keeps their king away?" }),
