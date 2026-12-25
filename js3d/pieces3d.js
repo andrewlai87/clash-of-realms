@@ -1395,6 +1395,20 @@ const Pieces3D = (() => {
     return (mountSoles = [...found.values()]);
   }
 
+  // Fire showing through from inside: `at` is where it is (it climbs from the chest
+  // to the throat), `heat` how fierce. Shared by all of one wyvern's materials.
+  function inward(material, fire) {
+    material.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, { uFireAt: fire.at, uFireHeat: fire.heat });
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vFirePos;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvFirePos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vFirePos; uniform vec3 uFireAt; uniform float uFireHeat;")
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+          float fireNear = distance(vFirePos, uFireAt);
+          totalEmissiveRadiance += (vec3(1.5, 0.3, 0.03) * exp(-fireNear * fireNear * 42.0) + vec3(0.5, 0.05, 0.005) * exp(-fireNear * fireNear * 11.0)) * uFireHeat * (0.2 + 1.8 * diffuseColor.rgb);`);
+    };
+  }
+
   function buildMount(type, color) {
     if (type !== "n" || !mountSrc) return null;
     if (!mountBox) {
@@ -1405,6 +1419,7 @@ const Pieces3D = (() => {
       mountBox = skinnedBounds(probe);
     }
     const root = THREE.SkeletonUtils.clone(mountSrc.scene);
+    const fire = { at: { value: new THREE.Vector3() }, heat: { value: 0 } };
     if (color === "w" && !ivoryMaps) ivoryMaps = {};
     root.traverse(o => {
       if (!o.isMesh) return;
@@ -1418,6 +1433,7 @@ const Pieces3D = (() => {
         o.material.map = ivoryMaps[key];
         if (o.material.emissive) o.material.emissive.multiplyScalar(0.6);
       }
+      if (o.material.isMeshStandardMaterial) inward(o.material, fire);
     });
     // centre the model on its square and stand it on the board
     const size = mountBox.getSize(new THREE.Vector3());
@@ -1445,6 +1461,7 @@ const Pieces3D = (() => {
       // bones the clips leave alone would otherwise keep turning every frame
       const tracked = new Set(clips.flatMap(c => c.tracks.map(t => t.name.split(".")[0])));
       const rest = posed.map(b => (tracked.has(b.name) ? null : b.quaternion.clone()));
+      const found = posed.map(() => new THREE.Quaternion()), left = [];
       const side = new THREE.Vector3(), rot = new THREE.Quaternion(), pq = new THREE.Quaternion();
       const turn = (b, angle) => {
         b.parent.getWorldQuaternion(pq);
@@ -1455,14 +1472,29 @@ const Pieces3D = (() => {
       g.userData.headPitch = 0;
       g.userData.jawOpen = 0;
       g.userData.mouth = v => tip.getWorldPosition(v);
+      // the fire inside: k is how fierce, t where it has got to (0 the chest, 1 the throat)
+      const chest = bones.spine009_017 || neck || head, from = new THREE.Vector3(), to = new THREE.Vector3();
+      g.userData.stoke = (k, t) => {
+        fire.heat.value = k;
+        chest.getWorldPosition(from);
+        jaw.getWorldPosition(to);
+        fire.at.value.copy(from.lerp(to, t));
+      };
       g.userData.postAnimate = () => {
-        posed.forEach((b, i) => { if (rest[i]) b.quaternion.copy(rest[i]); });
+        // (nor does a clip held still write its pose again: put back what we turned)
+        posed.forEach((b, i) => {
+          if (rest[i]) b.quaternion.copy(rest[i]);
+          else if (left[i] && b.quaternion.equals(left[i])) b.quaternion.copy(found[i]);
+          found[i].copy(b.quaternion);
+          left[i] = null;
+        });
         const hp = g.userData.headPitch, jo = g.userData.jawOpen;
         if (Math.abs(hp) < 0.001 && jo < 0.001) return;
         side.set(1, 0, 0).applyQuaternion(g.quaternion);
         if (neck) turn(neck, hp * 0.5);
         turn(head, hp * 0.5);
         turn(jaw, jo);
+        posed.forEach((b, i) => { left[i] = b.quaternion.clone(); });
       };
     }
     const base = addBase(g, color);

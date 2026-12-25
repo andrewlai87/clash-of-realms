@@ -594,7 +594,7 @@
   $("toggle-sound").checked = !Sound.muted;
   $("toggle-gfx").checked = Gfx3D.rich;
   $("toggle-gfx").disabled = !Gfx3D.supported;
-  $("toggle-gfx").addEventListener("change", e => { e.target.checked = Board3D.setRichGraphics(e.target.checked); });
+  $("toggle-gfx").addEventListener("change", e => { e.target.checked = Board3D.setRichGraphics(e.target.checked); DragonFire3D.ready(); });
 
   // ---------- quests (js/quests/quests.js drives these) ----------
 
@@ -709,6 +709,7 @@
     renderCaptured();
     refreshStatus(game.history.length ? "Welcome back! Your game is just as you left it." : "");
     if (state.mode === "ai" && game.turn !== state.playerColor) aiTurn();
+    DragonFire3D.build(Board3D.scene);
     window.dispatchEvent(new Event("armies-ready"));
   });
 })();

@@ -239,7 +239,7 @@ const Gfx3D = (() => {
       vec3 c = texture2D(tScene, vUv).rgb;
       // don't dim things that are glowing
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      ao = mix(ao, 1.0, smoothstep(0.9, 2.0, lum));
+      ao = mix(ao, 1.0, smoothstep(0.9, 2.0, lum + 0.7 * max(0.0, c.r - c.b - 0.5)));      // (fire is mostly red)
       gl_FragColor = vec4(c * ao, 1.0);
     }
   `;

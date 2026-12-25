@@ -27,6 +27,7 @@ const Battle3D = (() => {
   function skip() {
     if (skipped) return;
     skipped = true;
+    DragonFire3D.stop();
     Tween.skipAll();
     for (const r of skipResolvers) r();
     skipResolvers = [];
@@ -608,64 +609,98 @@ const Battle3D = (() => {
       .then(() => { discard(m); m.geometry.dispose(); });
   }
 
-  // the wyvern hangs in the air and pours fire down on its prey
-  async function breathStrike(atk, def) {
-    const u = atk.userData;
-    Sound.roar();
-    // rear the head back and draw breath
-    await Promise.all([
-      tw(u, { headPitch: -0.55, jawOpen: 0.15 }, { duration: 320, easing: "out" }),
-      tw(atk.rotation, { x: 0.22 }, { duration: 320, easing: "out" }),
-    ]);
-    await pause(90);
-    // lunge and let it go
-    await Promise.all([
-      tw(u, { headPitch: 0.4, jawOpen: 0.55 }, { duration: 140, easing: "in" }),
-      tw(atk.rotation, { x: -0.12 }, { duration: 140, easing: "in" }),
-    ]);
-    Sound.dragonBreath(1.25);
-    const target = hitPoint(def), mouth = new THREE.Vector3();
-    const light = Board3D.glow(0xff6a1e, 0, 8);
-    light.position.copy(target);
-    if (!skipped) Board3D.scene.add(light);
-    scorch(def.position);
-    let hit = false, acc = 0, last = performance.now(), glowAt = 0;
-    const s = { t: 0 };
-    await tw(s, { t: 1 }, {
-      duration: 1150,
+  // Burnt black: the figure darkens and chars while embers smoulder in the cracks.
+  function charred(def, ms) {
+    const skins = new Set();
+    def.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.color && m.emissive) skins.add(m); });
+    const was = [...skins].map(m => ({ m, color: m.color.clone(), emissive: m.emissive.clone(), k: m.emissiveIntensity, rough: m.roughness }));
+    const soot = new THREE.Color(0x0b0807), coal = new THREE.Color(0x8a1c02), s = { t: 0 };
+    Tween.to(s, { t: 1 }, {
+      duration: ms, easing: "out",
       onUpdate: () => {
-        if (skipped) return;
-        const now = performance.now();
-        acc += Math.min(0.1, (now - last) / 1000); last = now;
-        u.mouth(mouth);
-        const aim = target.clone().sub(mouth), dist = aim.length();
-        aim.normalize();
-        light.intensity = 5 + Math.random() * 5;
-        while (acc > 0.005) {
-          acc -= 0.005;
-          const speed = 5 + Math.random() * 1.5, life = dist / speed + 0.16;
-          // white-hot at the jaws, reddening as the stream spreads
-          puff(mouth.clone().add(jitter(0.04)), aim.clone().multiplyScalar(speed).add(jitter(0.9)), pick(DRAGONFIRE), 0.45 + Math.random() * 0.5, life);
-          if (Math.random() < 0.05) puff(target.clone().add(jitter(0.4)), new THREE.Vector3(0, 0.8, 0).add(jitter(0.4)), 0x15100e, 1.3, 1.1, true);
+        const glowing = Math.sin(Math.min(1, s.t * 1.15) * Math.PI) * (0.75 + Math.random() * 0.25);
+        for (const { m, color, emissive, k, rough } of was) {
+          m.color.copy(color).lerp(soot, s.t * 0.86);
+          m.emissive.copy(emissive).lerp(coal, Math.min(1, s.t * 2));
+          m.emissiveIntensity = k * (1 - s.t) + 0.55 * glowing;
+          if (rough !== undefined) m.roughness = rough + (1 - rough) * s.t;
         }
-        if (!hit && s.t > 0.18) {
-          hit = true;
-          Board3D.shake(0.12);
-          Board3D.dustRing(def.position);
-          clip(def, "Hit_A");
-          burnOn(def, 1500, DRAGONFIRE);
-        }
-        // flashHit restores itself after 180ms; never overlap two of them
-        if (hit && now - glowAt > 230) { glowAt = now; flashHit(def, 0xff5a00); }
-        if (hit && Math.random() < 0.4) Board3D.spawnBurst(target, 0xff7a1e, 2, 2.2);
       },
     });
-    Board3D.scene.remove(light);
-    flashLight(target, 0xff6a1e, 5, 500, 7);
-    await Promise.all([
-      tw(u, { headPitch: 0, jawOpen: 0 }, { duration: 300, easing: "out" }),
-      tw(atk.rotation, { x: 0 }, { duration: 300, easing: "out" }),
-    ]);
+  }
+
+  // The wyvern hangs in the air, draws fire up from its belly, and pours it down on its prey.
+  async function breathStrike(atk, def, dir) {
+    const u = atk.userData, home = atk.position.clone(), BREATH = 1.3;
+    const target = hitPoint(def), light = Board3D.glow(0xff6a1e, 0, 6.5);
+    light.position.copy(target).addScaledVector(dir, -0.35);
+    light.position.y += 0.35;
+
+    // Its wings go up, clear of the fire, and stay there: two places in the beat have
+    // them raised, so carry on to whichever comes next.
+    const beat = u.actions.Fly, span = beat ? beat.getClip().duration : 1, at = beat ? (beat.time / span) % 1 : 0;
+    const raise = [0.04, 0.53, 1.04, 1.53].find(p => p - at > 0.16) - at;
+    const wings = p => { if (beat && !skipped) { beat.paused = true; beat.time = ((at + p) % 1) * span; } };
+
+    try {
+      // 1. rear back, the fire climbing from chest to throat
+      Sound.roar();
+      if (!skipped) {
+        Board3D.scene.add(light);
+        DragonFire3D.draw(0.9, { mouth: u.mouth, hit: target, body: def, tall: def.userData.height || 1 });
+      }
+      const s = { t: 0 };
+      await Promise.all([
+        tw(u, { headPitch: -0.62, jawOpen: 0.2 }, { duration: 610, easing: "inOut" }),
+        tw(atk.rotation, { x: 0.27 }, { duration: 610, easing: "inOut" }),
+        tw(atk.position, { x: home.x - dir.x * 0.12, y: home.y + 0.08, z: home.z - dir.z * 0.12 }, { duration: 610, easing: "inOut" }),
+        tw(s, { t: 1 }, { duration: 610, easing: "inOut", onUpdate: () => { wings(raise * s.t); u.stoke(1.5 * s.t, s.t * 0.75); light.intensity = 0.8 * s.t; } }),
+      ]);
+      await pause(70);
+
+      // 2. lunge, and let it go
+      await Promise.all([
+        tw(u, { headPitch: 0.38, jawOpen: 0.66 }, { duration: 140, easing: "in" }),
+        tw(atk.rotation, { x: -0.1 }, { duration: 140, easing: "in" }),
+        tw(atk.position, { x: home.x, y: home.y, z: home.z }, { duration: 140, easing: "in" }),
+      ]);
+      Sound.dragonBreath(BREATH + 0.15);
+      if (!skipped) DragonFire3D.loose({ breath: BREATH, burn: BREATH + 0.75 });
+      scorch(def.position);
+      let hit = false;
+      const b = { t: 0 };
+      await tw(b, { t: 1 }, {
+        duration: BREATH * 1000,
+        onUpdate: () => {
+          if (skipped) return;
+          const now = performance.now(), full = Math.min(1, b.t * 7);
+          light.intensity = full * (3.4 + Math.sin(now * 0.031) * 0.5 + Math.random() * 0.9);
+          wings(raise + 0.035 * Math.sin(b.t * 13) * b.t);
+          u.stoke(0.9 + Math.random() * 0.3, 0.7);
+          u.headPitch = 0.38 + 0.05 * Math.sin(now * 0.011);
+          Board3D.shake(0.014);
+          if (!hit && b.t > 0.17) {
+            hit = true;
+            Board3D.shake(0.13);
+            clip(def, "Hit_A");
+            charred(def, 1250);
+          }
+        },
+      });
+
+      // 3. the last of it gutters out
+      const e = { k: 1 };
+      await Promise.all([
+        tw(u, { headPitch: 0, jawOpen: 0 }, { duration: 300, easing: "out" }),
+        tw(atk.rotation, { x: 0 }, { duration: 300, easing: "out" }),
+        tw(e, { k: 0 }, { duration: 300, easing: "out", onUpdate: () => { u.stoke(0.9 * e.k, 0.7); light.intensity = 3 * e.k; } }),
+      ]);
+    } finally {
+      Board3D.scene.remove(light);
+      u.stoke(0, 0);
+      if (beat) beat.paused = false;
+      if (skipped) DragonFire3D.stop();
+    }
   }
 
   // a burst of fire: two expanding shells, sparks and a flash
@@ -1320,7 +1355,7 @@ const Battle3D = (() => {
 
     const glowColor = Pieces3D.palette(attackerPiece[0]).glow;
     if (spell) await SPELL_FN[spell](atk, def, dir, SPELL_COLOR[spell]);
-    else if (flyer && atk.userData.breath) await breathStrike(atk, def);
+    else if (flyer && atk.userData.breath) await breathStrike(atk, def, dir);
     else if (atk.userData.fireDive) await sunDive(atk, def, dir);
     else if (flyer) await swoopStrike(atk, def, dir, glowColor);
     else if (atk.userData.roots) await rootStrike(atk, def, dir);
