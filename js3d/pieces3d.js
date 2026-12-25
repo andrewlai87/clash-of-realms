@@ -1751,7 +1751,7 @@ const Pieces3D = (() => {
         // `spell`: a queen gathering her power. rise: off the ground; spread: wings thrown open; lean: back (+) or into it (-)
         const c = g.userData.spell, w = c ? c.spread : 0;
         if (wings) wings.userData.pose(0, mix(stir, 0.35 + Math.sin(s * 17) * 0.025, w), mix(stir * 0.6, -0.2, w), w * 1.08, 1 + w * 0.35);
-        if (wings && c) wings.userData.shine(Math.max(0, w));
+        if (wings && c && g.userData.color === "b") wings.userData.shine(Math.max(0, w));
         body.rotation.x = c ? c.lean : 0;
         body.position.z = 0;
         return c ? c.rise : 0;
@@ -2261,6 +2261,7 @@ const Pieces3D = (() => {
     // to her body); the skirt is cloth hung from her belt. She floats, so her legs hang straight beneath it instead of
     // following the fighting stance in the animations.
     const legRest = char.userData.legRest || [];
+    const spell = g.userData.spell = { rise: 0, spread: 0, lean: 0, blaze: 0, gale: new THREE.Vector3() };       // driven by the battle code
     let skirt = null;
     let gown = null, gold = null;
     char.traverse(o => { if (o.isSkinnedMesh) { if (o.material.name === "GownCloth") gown = o; if (o.material.name === "GownGold") gold = o; } });
@@ -2282,6 +2283,7 @@ const Pieces3D = (() => {
       skirt = makeSkirt(g, {
         rows, fitted: 1, hang: char, sway: h * 0.5, pleats: 13, depth: 0.115, cloth, trim: gold.material.clone(),
         pin: m => { hip.updateWorldMatrix(true, false); m.multiplyMatrices(hip.matrixWorld, sewn); },
+        wind: () => (spell.gale.x || spell.gale.y || spell.gale.z ? spell.gale : null),
       });
     }
     // Her sword stance twists her at the waist; in the air her wings square up to
@@ -2301,7 +2303,7 @@ const Pieces3D = (() => {
       if (skirt) skirt();
       if (hair) hair();
       if (!wings) return;
-      const air = 1 - (g.userData.stand ?? 1);
+      const air = Math.max(1 - (g.userData.stand ?? 1), Math.min(1, spell.spread));
       if (air < 0.001) { wings.quaternion.identity(); return; }
       twist.identity();
       for (let b = spine; b && b !== char; b = b.parent) twist.premultiply(b.quaternion);
@@ -2328,6 +2330,7 @@ const Pieces3D = (() => {
       }
       blade.userData.L = L;
       flames.blade = blade;
+      g.userData.tip = v => { blade.updateWorldMatrix(true, false); return v.set(0, L, 0).applyMatrix4(blade.matrixWorld); };
     }
     const aura = makeAura(g, 0xffd98a, h, base);
     g.userData.glide = true;
@@ -2339,12 +2342,13 @@ const Pieces3D = (() => {
       char.position.y = lift + Math.sin(s * 1.6) * 0.03 + flight(s);
       aura(s, g.userData.stand);
       if (flames.blade) {
-        const L = flames.blade.userData.L;
+        const L = flames.blade.userData.L, big = 1 + 1.1 * spell.blaze;
+        sw.mesh.material.emissiveIntensity = 0.35 + 1.4 * spell.blaze;
         for (const f of flames) {
           const u = (s * f.sp + f.off) % 1;
           const r = L * 0.022 * (1 - u * 0.5);
           f.m.position.set(Math.cos(f.a + s * 4) * r, L * (0.22 + u * 0.82), Math.sin(f.a + s * 4) * r);
-          const k = L * (0.022 + 0.02 * Math.sin(Math.PI * u));
+          const k = L * (0.022 + 0.02 * Math.sin(Math.PI * u)) * big;
           f.m.scale.set(k, k * 3, k);
           f.m.material.opacity = 0.5 * Math.sin(Math.PI * Math.min(1, u * 1.1));
         }

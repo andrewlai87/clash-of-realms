@@ -27,21 +27,13 @@ const VoidFire3D = (() => {
       c = mix(c, vec3(0.95, 0.34, 2.3), smoothstep(0.6, 0.92, h));
       return mix(c, vec3(1.9, 1.25, 3.0), smoothstep(0.92, 1.22, h));
     }`;
-  const FINISH = `
-      gl_FragColor.rgb *= uLift;
-      #include <tonemapping_fragment>
-      #include <encodings_fragment>
-      #ifdef TONE_MAPPING
-        lit *= 1.15; veil = min(1.0, veil * 1.3);           // plain graphics: colours are final here, so keep them deep
-        gl_FragColor.rgb = pow(gl_FragColor.rgb, vec3(1.3, 2.1, 1.0));
-      #endif
-      gl_FragColor = vec4(gl_FragColor.rgb * lit, veil);`;
+  const FINISH = Magic3D.finish("1.3, 2.1, 1.0");
 
   const FLAME_VERT = `
     attribute vec4 seed; attribute float kind;
     uniform float uT, uLead, uFor, uBurn, uDie, uShut, uTall; uniform vec3 uFrom, uHit, uBody, uSink;
     varying vec2 vUv; varying vec2 vSeed; varying float vAge, vHeat, vKind, vHigh, vPull;
-    vec4 rnd(vec4 p) { return fract(sin(vec4(dot(p.xy, vec2(127.1, 311.7)), dot(p.yz, vec2(269.5, 183.3)), dot(p.zw, vec2(419.2, 371.9)), dot(p.wx, vec2(71.7, 157.3)))) * 43758.5453); }
+    ${Magic3D.RND}
     void main() {
       float life = kind < 0.5 ? 0.6 : kind < 1.5 ? 0.6 : kind < 2.5 ? 0.5 : kind < 3.5 ? 0.9 : kind < 4.5 ? 0.62 : 0.9;
       float turn = uT / life + seed.x, age = fract(turn) * life, born = uT - age;
@@ -225,37 +217,17 @@ const VoidFire3D = (() => {
     }`;
 
   function build(scene) {
-    const v3 = (...a) => ({ value: new THREE.Vector3(...a) }), num = value => ({ value });
-    const noise = num(DragonFire3D.clouds(128)), lift = num(1);
+    const v3 = (...a) => ({ value: new THREE.Vector3(...a) }), num = value => ({ value }), lift = num(1), { uNoise: noise } = Magic3D.shared();
     uni = {
       uT: num(-9), uLead: num(0), uFor: num(0), uBurn: num(0), uDie: num(NEVER), uShut: num(NEVER), uTall: num(1),
       uFrom: v3(), uHit: v3(0, 0, 1), uBody: v3(), uSink: v3(), uWide: num(0.42), uNoise: noise, uLift: lift,
     };
-    const add = (geo, vert, frag, uniforms, order) => {
-      const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-        uniforms, vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-        // light adds up and darkness covers, by how opaque each part says it is
-        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      }));
-      m.layers.set(1);                   // light and haze, not something solid
-      m.frustumCulled = false;
-      m.renderOrder = order;
-      m.visible = false;
-      scene.add(m);
-      return m;
-    };
-    const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(), seeds = [], kinds = [];
-    g.index = quad.index;
-    g.setAttribute("position", quad.attributes.position);
-    for (const [kind, n] of COUNT) for (let i = 0; i < n; i++) { seeds.push((i + Math.random()) / n, Math.random(), Math.random(), Math.random()); kinds.push(kind); }
-    g.setAttribute("seed", new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
-    g.setAttribute("kind", new THREE.InstancedBufferAttribute(new Float32Array(kinds), 1));
-    g.instanceCount = kinds.length;
+    const add = (...a) => Magic3D.layer(scene, ...a), quad = new THREE.PlaneGeometry(1, 1);
     const disc = turn => ({ uT: num(0), uAt: v3(), uSize: num(0.001), uTurn: num(turn), uHot: num(0), uNoise: noise, uLift: lift });
     mark = add(new THREE.PlaneGeometry(1.7, 1.7), MARK_VERT, MARK_FRAG, { uT: num(0), uHeat: num(0), uShow: num(0), uSeed: { value: new THREE.Vector2() }, uNoise: noise, uLift: lift }, 5);
     mark.rotation.x = -Math.PI / 2;
     lance = add(new THREE.PlaneGeometry(1, 1, 24, 1), LANCE_VERT, LANCE_FRAG, uni, 6);
-    flames = add(g, FLAME_VERT, FLAME_FRAG, uni, 7);
+    flames = add(Magic3D.swarm(COUNT), FLAME_VERT, FLAME_FRAG, uni, 7);
     orb = add(quad, DISC_VERT, DISC_FRAG, disc(0), 8);
     swirl = add(quad, DISC_VERT, DISC_FRAG, disc(1), 8);
     ready();
@@ -263,20 +235,11 @@ const VoidFire3D = (() => {
 
   const all = () => [mark, lance, flames, orb, swirl];
 
-  // Shown for a moment with nothing alight, so the graphics chip has it prepared
-  // (again whenever the graphics setting changes).
   function ready() {
     if (run && uni.uT.value > uni.uShut.value + 0.9) stop();       // only the scorch was left
     if (!flames || run) return;
-    let frames = 0;
     uni.uT.value = -9;
-    for (const m of all()) m.visible = true;
-    Board3D.addEffect(() => {
-      if (run) return false;
-      if (++frames < 4) return true;
-      for (const m of all()) m.visible = false;
-      return false;
-    });
+    Magic3D.warm(all(), () => run);
   }
 
   // from(v): fills in where the eclipse hangs; hit: the point aimed at; body: the victim's figure; tall: its height; lift: how far off the ground it hovers

@@ -28,7 +28,7 @@ const Battle3D = (() => {
     if (skipped) return;
     skipped = true;
     DragonFire3D.stop();
-    VoidFire3D.stop();
+    Magic3D.stop();
     Gfx3D.setDim(1);
     Tween.skipAll();
     for (const r of skipResolvers) r();
@@ -94,7 +94,7 @@ const Battle3D = (() => {
   // queen sends a wave of light off her blade, the Obsidian mage hurls a
   // fireball and the Obsidian queen calls a storm down from above.
   const SPELLS = { wb: "lightning", wq: "blade", bb: "fireball", bq: "void" };
-  const SPELL_REACH = { lightning: 2.4, fireball: 2.4, storm: 2.6, void: 2.6, blade: 1.7 };
+  const SPELL_REACH = { lightning: 2.4, fireball: 2.4, storm: 2.6, void: 2.6, blade: 2.1 };
   const SPELL_COLOR = { lightning: 0x7fc8ff, blade: 0xffa53a, fireball: 0xff7a1e, storm: 0xb36bff, void: 0xb36bff };
 
   const hdr = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
@@ -321,7 +321,7 @@ const Battle3D = (() => {
         },
       });
       Board3D.scene.remove(light);
-      def.userData.unmade = settle;
+      def.userData.ending = () => voidDeath(def, settle);
       tw(atk.position, { x: home.x, z: home.z }, { duration: 420, easing: "inOut" });
     } finally {
       Board3D.scene.remove(light);
@@ -330,14 +330,14 @@ const Battle3D = (() => {
         Gfx3D.setDim(1);
         Object.assign(u, { rise: 0, spread: 0, lean: 0 });
         u.gale.set(0, 0, 0);
-        def.userData.unmade = null;
+        def.userData.ending = null;
       }
     }
   }
 
   // Unmade: it comes apart into embers, which are drawn into a dark swirl, and the swirl snaps shut.
-  async function voidDeath(def) {
-    const settle = def.userData.unmade, LAST = 1.15;
+  async function voidDeath(def, settle) {
+    const LAST = 1.15;
     const mid = (def.userData.height || 1) * 0.55 + (def.userData.lift || 0), base = def.position.clone(), sc = def.scale.clone();
     const sink = base.clone().setY(base.y + mid + 0.18), light = Board3D.glow(0x8a3cff, 0, 5);
     Sound.voidSwallow(LAST);
@@ -436,55 +436,112 @@ const Battle3D = (() => {
     await cast;
   }
 
-  // the queen's sword stroke throws a crescent of light
+  // The Seraph's judgement. She rises with her wings open while the sky brightens and
+  // gold streams into her raised sword; as it falls, so does a pillar of holy fire, and
+  // her prey goes up in sparks and feathers. The fire itself is in holyfire3d.js.
   async function bladeSpell(atk, def, dir, hex) {
-    Sound.magic();
-    const swing = clip(atk, atk.userData.attack);
-    tw(atk.position, { x: atk.position.x + dir.x * 0.2, z: atk.position.z + dir.z * 0.2 }, { duration: 260, easing: "inOut" });
-    await pause(360);
-    const start = castOrigin(atk, dir).addScaledVector(dir, 0.25);
-    const end = hitPoint(def);
-    const wave = new THREE.Group();
-    const arc = glowMesh(new THREE.TorusGeometry(0.5, 0.045, 6, 28, Math.PI * 0.9), hex, 4.5);
-    const arcSoft = glowMesh(new THREE.TorusGeometry(0.5, 0.13, 6, 28, Math.PI * 0.9), hex, 1.3, 0.45);
-    arc.rotation.z = arcSoft.rotation.z = Math.PI * 0.05;
-    wave.add(arc, arcSoft);
-    wave.position.copy(start);
-    wave.lookAt(end);
-    wave.rotateZ(-0.5);
-    const light = Board3D.glow(hex, 3, 5);
-    if (!skipped) Board3D.scene.add(wave, light);
-    Sound.clang();
-    const s = { t: 0 };
+    const POUR = 1.5, home = atk.position.clone(), prey = def.position.clone(), U = atk.userData;
+    const u = U.spell || { rise: 0, spread: 0, lean: 0, blaze: 0, gale: new THREE.Vector3() };
+    const lift = def.userData.lift || 0, tall = def.userData.height || 1, ground = prey.clone().setY(0);
+    const tip = v => (U.tip ? U.tip(v).sub(Board3D.scene.position) : v.copy(castOrigin(atk, dir)));
+    const light = Board3D.glow(0xffc860, 0, 9), eye = new THREE.Vector3(), day = { k: 1 };
+    // the swing is held at its height while she gathers the light, then let go
+    const swing = U.actions && U.actions[U.attack], HIGH = 0.43;
+    const hold = t => { if (swing && !skipped) { swing.paused = true; swing.time = t; } };
+    const ease = () => { if (swing) swing.paused = false; if (!skipped && U.play) U.play("Idle", 0.45); };
+    const settle = () => Promise.all([
+      tw(u, { rise: 0, spread: 0, lean: 0, blaze: 0 }, { duration: 560, easing: "inOut", onUpdate: () => u.gale.multiplyScalar(0.9) }),
+      tw(day, { k: 1 }, { duration: 420, easing: "out", onUpdate: () => Gfx3D.setDim(day.k) }),
+      ease(),
+    ]);
+    try {
+      // 1. the sky opens
+      Sound.holyGather(0.95);
+      if (!skipped) {
+        Board3D.scene.add(light);
+        HolyFire3D.gather(1.05, { tip, at: ground, body: def, tall, lift });
+      }
+      clip(atk, U.attack);
+      hold(0);
+      const s = { t: 0 };
+      tw(u, { spread: 1 }, { duration: 560, easing: "outBack" });
+      await Promise.all([
+        tw(u, { rise: 0.42, lean: 0.12, blaze: 1 }, { duration: 850, easing: "inOut" }),
+        tw(day, { k: 1.08 }, { duration: 850, easing: "inOut", onUpdate: () => Gfx3D.setDim(day.k) }),
+        tw(s, { t: 1 }, {
+          duration: 850, easing: "inOut",
+          onUpdate: () => {
+            hold(HIGH * s.t);
+            u.gale.set(0, 6 * s.t, 0);
+            light.position.copy(tip(eye));
+            light.intensity = 3 * s.t;
+          },
+        }),
+      ]);
+      await pause(110);
+
+      // 2. the sword comes down
+      Sound.swoosh(true);
+      const f = { t: 0 };
+      tw(u, { lean: -0.2, rise: 0.26 }, { duration: 210, easing: "in" });
+      await tw(f, { t: 1 }, { duration: 210, easing: "in", onUpdate: () => hold(HIGH + 0.43 * f.t) });
+
+      // 3. and the sky with it
+      Sound.holyPillar(POUR);
+      if (!skipped) HolyFire3D.loose({ pour: POUR });
+      Board3D.shake(0.12);
+      let hit = false;
+      const b = { t: 0 };
+      await tw(b, { t: 1 }, {
+        duration: 620,
+        onUpdate: () => {
+          if (skipped) return;
+          const now = performance.now();
+          light.position.copy(ground).setY(0.7).addScaledVector(dir, -0.25);
+          light.intensity = 5 + Math.sin(now * 0.041) * 0.7 + Math.random();
+          u.gale.copy(dir).multiplyScalar(-9 * (1 - b.t * 0.6)).setY(3);
+          Gfx3D.setDim(day.k = 1.08 + 0.4 * Math.pow(1 - b.t, 3));
+          Board3D.shake(0.03);
+          if (!hit && b.t > 0.14) {
+            hit = true;
+            Board3D.shake(0.32);
+            clip(def, "Hit_A");
+            charred(def, 520, 0xffe2a0, 0xffb347, 2.6);
+          }
+        },
+      });
+      def.userData.ending = () => holyDeath(def, POUR - 0.62, settle, light);
+    } finally {
+      if (skipped) {
+        if (swing) swing.paused = false;
+        Board3D.scene.remove(light);
+        HolyFire3D.stop();
+        Gfx3D.setDim(1);
+        Object.assign(u, { rise: 0, spread: 0, lean: 0, blaze: 0 });
+        u.gale.set(0, 0, 0);
+        def.userData.ending = null;
+      }
+    }
+  }
+
+  // Taken by the light: it thins and rises, going up in sparks inside the pillar.
+  async function holyDeath(def, secs, settle, light) {
+    const base = def.position.clone(), sc = def.scale.clone(), s = { t: 0 };
+    if (!skipped) HolyFire3D.unmake(secs * 0.85);
     await tw(s, { t: 1 }, {
-      duration: 250, easing: "in",
+      duration: secs * 1000, easing: "linear",
       onUpdate: () => {
-        wave.position.copy(start).lerp(end, s.t);
-        wave.scale.setScalar(0.7 + s.t * 0.9);
-        light.position.copy(wave.position);
+        const k = Math.pow(s.t, 1.7), thin = Math.max(0.001, 1 - k);
+        def.scale.set(sc.x * thin, sc.y * (1 + 0.35 * k) * Math.min(1, thin * 5), sc.z * thin);
+        def.position.y = base.y + 0.55 * k;
+        light.intensity = 5 * (1 - s.t * 0.7);
       },
     });
-    discard(wave);
+    def.visible = false;
     Board3D.scene.remove(light);
-    Sound.boom();
-    Board3D.shake(0.13);
-    flashHit(def, 0xffe9a8);
-    clip(def, "Hit_A");
-    flashLight(end, hex, 9, 520);
-    Board3D.spawnBurst(end, 0xffe9a8, 24, 3.2);
-    if (!skipped) {
-      const pillar = glowMesh(new THREE.CylinderGeometry(0.42, 0.42, 9, 20, 1, true), hex, 3.2, 0.85);
-      pillar.position.copy(def.position).add(new THREE.Vector3(0, 4.5, 0));
-      Board3D.shake(0.22);
-      Board3D.dustRing(def.position, hex);
-      Board3D.scene.add(pillar);
-      const e = { k: 1 };
-      Tween.to(e, { k: 0.15 }, {
-        duration: 480, easing: "out",
-        onUpdate: v => { pillar.scale.set(e.k, 1, e.k); pillar.material.opacity = 0.8 * (1 - v); },
-      }).then(() => discard(pillar));
-    }
-    await swing;
+    Sound.holyChime();
+    await Promise.all([settle(), pause(520)]);
+    Gfx3D.setDim(1);
   }
 
   // ================= flying knights =================
@@ -601,7 +658,7 @@ const Battle3D = (() => {
   }
 
   // Burnt black: the figure darkens and chars while embers smoulder in the cracks.
-  function charred(def, ms, sootHex = 0x0b0807, coalHex = 0x8a1c02) {
+  function charred(def, ms, sootHex = 0x0b0807, coalHex = 0x8a1c02, blaze = 0) {
     const skins = new Set();
     def.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.color && m.emissive) skins.add(m); });
     const was = [...skins].map(m => ({ m, color: m.color.clone(), emissive: m.emissive.clone(), k: m.emissiveIntensity, rough: m.roughness }));
@@ -609,7 +666,8 @@ const Battle3D = (() => {
     Tween.to(s, { t: 1 }, {
       duration: ms, easing: "out",
       onUpdate: () => {
-        const glowing = Math.sin(Math.min(1, s.t * 1.15) * Math.PI) * (0.75 + Math.random() * 0.25);
+        // coals flare and die down; a blaze only grows
+        const glowing = blaze ? blaze * Math.min(1, s.t * 1.3) : Math.sin(Math.min(1, s.t * 1.15) * Math.PI) * (0.75 + Math.random() * 0.25);
         for (const { m, color, emissive, k, rough } of was) {
           m.color.copy(color).lerp(soot, s.t * 0.86);
           m.emissive.copy(emissive).lerp(coal, Math.min(1, s.t * 2));
@@ -1226,7 +1284,7 @@ const Battle3D = (() => {
   }
 
   async function death(def) {
-    if (def.userData.unmade) return voidDeath(def);
+    if (def.userData.ending) return def.userData.ending();
     if (def.userData.entangled) return rootDeath(def);
     if (def.userData.ashDeath) return ashDeath(def);
     Sound.death();
@@ -1289,9 +1347,9 @@ const Battle3D = (() => {
     const mid = stop.clone().lerp(D, 0.5).setY(0);
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     if (perp.dot(Board3D.camera.position.clone().sub(mid)) < 0) perp.negate();
-    // (stand further back, and look higher, for a phoenix's dive or a goddess with her wings up)
-    const back = atk.userData.fireDive ? 0.9 : spell === "void" ? 0.3 + (2.6 - fightGap) * 0.65 : 0, aim = atk.userData.fireDive ? 0.95 : spell === "void" ? 0.78 : 0.55;
-    const camPos = perp.multiplyScalar(3.2 + fightGap * 0.65 + back).setY(1.9).multiplyScalar(Board3D.shotScale()).add(mid);
+    // (stand further back, and look higher, for a phoenix's dive or a queen with her wings up)
+    const grand = atk.userData.fireDive ? [0.9, 0.95] : spell === "void" || spell === "blade" ? [0.3 + (2.6 - fightGap) * 0.65, 0.78] : [0, 0.55];
+    const camPos = perp.multiplyScalar(3.2 + fightGap * 0.65 + grand[0]).setY(1.9).multiplyScalar(Board3D.shotScale()).add(mid);
     const camRestore = Board3D.cinematicRestore;
     // clear the shot: hide bystanders standing between the camera and the fight
     const hidden = [];
@@ -1311,7 +1369,7 @@ const Battle3D = (() => {
         }
       }
     }
-    if (!skipped) await Board3D.cinematicTo(camPos, mid.clone().add(new THREE.Vector3(0, aim, 0)), 620);
+    if (!skipped) await Board3D.cinematicTo(camPos, mid.clone().add(new THREE.Vector3(0, grand[1], 0)), 620);
 
     // square off
     await Promise.all([faceYaw(atk, Board3D.yawFor(dir)), faceYaw(def, Board3D.yawFor(dir.clone().negate()))]);

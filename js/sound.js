@@ -227,6 +227,24 @@ const Sound = (() => {
     },
     // a fireball bursting
     whoomp()  { sweep({ dur: 0.8, f0: 1400, f1: 120, q: 0.5, vol: 0.55, attack: 0.012, type: "lowpass" }); tone(95, 0.55, "sine", 0.28, 0, 38); crackle(0.5, 0.05, 0.12); },
+    // the Seraph gathers the light: a chord swelling out of nothing, over a rising wind
+    holyGather(dur = 0.95) {
+      [[196, 0.1], [293.7, 0.085], [392, 0.075], [493.9, 0.055], [587.3, 0.04]].forEach(([f, v], i) =>
+        voice({ type: i % 2 ? "triangle" : "sine", f0: f, dur: dur + 0.5, vol: v, attack: dur * (0.55 + i * 0.08), wobble: 2, rate: 5.5, cutoff: 3000 }));
+      sweep({ dur, f0: 500, f1: 4200, q: 1.4, vol: 0.13, attack: dur * 0.85 });
+    },
+    // the pillar: a thunderclap, then a great clean roar with the chord ringing inside it
+    holyPillar(dur = 1.5) {
+      sweep({ dur: 0.3, f0: 5200, f1: 240, q: 0.6, vol: 0.55, attack: 0.002 });
+      tone(110, 0.9, "sine", 0.45, 0, 29);
+      sweep({ dur: 1, f0: 1100, f1: 70, q: 0.5, vol: 0.5, attack: 0.004, type: "lowpass" });
+      sweep({ dur, f0: 380, f1: 760, f2: 260, q: 0.5, vol: 0.38, attack: 0.04, hold: dur * 0.5, type: "lowpass" });
+      sweep({ dur, f0: 1500, f1: 3200, f2: 1100, q: 0.8, vol: 0.13, attack: 0.05, hold: dur * 0.5 });
+      [98, 196, 293.7, 392].forEach((f, i) => voice({ type: "triangle", f0: f, dur: dur + 0.3, vol: 0.075 - i * 0.012, attack: 0.05, wobble: 3, rate: 6, cutoff: 2600 }));
+      crackle(dur * 0.8, 0.05, 0.08);
+    },
+    // sparks and feathers: a few high bells
+    holyChime() { [1174.7, 1568, 1975.5, 2349.3].forEach((f, i) => { tone(f, 1.1, "sine", 0.05 - i * 0.006, i * 0.09); }); },
     // Nyx gathers the night: a deep swell, the air rushing in, a rising whine
     voidGather(dur = 0.95) {
       voice({ type: "sine", f0: 36, f1: 74, dur: dur + 0.1, vol: 0.34, attack: dur * 0.7 });
