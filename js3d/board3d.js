@@ -10,7 +10,7 @@ const Board3D = (() => {
 
   let renderer, scene, camera, container;
   let lookTarget = new THREE.Vector3(0, 0.2, 0);
-  const LOOK = 0.74;               // how far the camera leans from straight overhead: 48 degrees above the board, so the rows stand clear of each other
+  const LOOK = 0.63;               // how far the camera leans from straight overhead: 54 degrees above the board, so the rows stand clear of each other
   const orbit = { theta: 0, phi: LOOK, radius: 11.6 };
   let home = { phi: LOOK, radius: 11.6 };                  // the view that fits the whole board: see fit()
   let free = { top: 0, right: 0, bottom: 0, left: 0 };     // screen edges taken up by buttons and words
