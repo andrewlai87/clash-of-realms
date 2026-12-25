@@ -371,6 +371,14 @@ const Gfx3D = (() => {
     aoQuad.material.uniforms.uAspect.value = w / h;
   }
 
+  // how much of the light is left, for a moment of darkness (1: all of it)
+  let dim = 1;
+  function setDim(k) {
+    dim = k;
+    renderer.toneMappingExposure = EXPOSURE * k;                                        // plain graphics
+    if (finalQuad) finalQuad.material.uniforms.uExposure.value = EXPOSURE * k;          // rich
+  }
+
   // dof: 0..1 blur amount; focus: distance from the camera kept sharp
   function render(dof, focus) {
     if (!rich) {
@@ -437,7 +445,8 @@ const Gfx3D = (() => {
   }
 
   return {
-    init, resize, render, setRich, tex, pbr, remapUV, fuse,
+    init, resize, render, setRich, setDim,
+    get dim() { return dim; }, tex, pbr, remapUV, fuse,
     setSpare: on => { spare = !!on; },
     get spare() { return spare; },
     get rich() { return rich; },

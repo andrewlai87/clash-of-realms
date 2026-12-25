@@ -28,6 +28,8 @@ const Battle3D = (() => {
     if (skipped) return;
     skipped = true;
     DragonFire3D.stop();
+    VoidFire3D.stop();
+    Gfx3D.setDim(1);
     Tween.skipAll();
     for (const r of skipResolvers) r();
     skipResolvers = [];
@@ -249,129 +251,118 @@ const Battle3D = (() => {
     await cast;
   }
 
-  // Nyx's void lance: night gathers into an orb before her, then pours out
-  // as a beam with a black heart; what it touches comes apart into motes.
-  const VOID = [0xb36bff, 0x7a3cff, 0xe2c8ff];
-  const VOIDFIRE = [0x5a22c8, 0x3d1596, 0x7436e0];      // dim enough that a dense stream stays purple, not white
+  // Nyx's void lance. She rises with her wings flung open while the light fails and
+  // night streams into a small eclipse before her; then it pours out, drives her prey
+  // back, and unmakes it (voidDeath). The magic itself is in voidfire3d.js.
   async function voidSpell(atk, def, dir, hex) {
-    Sound.charge(0.7);
-    const y0 = atk.position.y;
-    const origin = () => atk.position.clone().add(new THREE.Vector3(0, (atk.userData.height || 1.2) * 0.72, 0)).addScaledVector(dir, 0.42);
-    // the orb is a knot of violet flame, not a solid thing: a soft glow fed by licking tongues
-    const blot = (color, k, opacity) => new THREE.Sprite(new THREE.SpriteMaterial({
-      map: PUFF_TEX, color: hdr(color, k), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    const orb = new THREE.Group();
-    const halo = blot(0x5a1fd0, 1, 0.55), heart = blot(0xe9d8ff, 1.8, 0.9);
-    halo.layers.set(1); heart.layers.set(1);  // light, not something solid
-    orb.add(halo, heart);
-    const light = Board3D.glow(hex, 0, 7);
-    if (!skipped) Board3D.scene.add(orb, light);
-    let size = 0, acc = 0, last = performance.now();
-    const feed = o => {
-      const fl = 0.85 + Math.random() * 0.3;
-      orb.position.copy(o);
-      halo.scale.setScalar(0.75 * size * fl);
-      heart.scale.setScalar(0.3 * size * (2 - fl));
-      light.position.copy(o);
-      // tongues of flame curling off the knot
-      for (let i = 0; i < 2; i++) puff(o.clone().add(jitter(0.14 * size)), jitter(0.5).setY(0.25 + Math.random() * 0.5), pick(VOID), 0.55 * size, 0.3);
-    };
-    // she rises, and the dark streams in
-    const c = { k: 0.05 };
-    await Promise.all([
-      tw(atk.position, { y: y0 + 0.22 }, { duration: 700, easing: "out" }),
-      tw(c, { k: 1 }, {
-        duration: 700, easing: "in",
+    const POUR = 1.45, home = atk.position.clone(), prey = def.position.clone();
+    const u = atk.userData.spell || { rise: 0, spread: 0, lean: 0, gale: new THREE.Vector3() };
+    const tall = def.userData.height || 1, chest = (atk.userData.height || 1.5) * 0.72;
+    const from = v => v.copy(atk.position).addScaledVector(dir, 0.46).setY(atk.position.y + chest + u.rise);
+    const lift = def.userData.lift || 0, target = hitPoint(def).addScaledVector(dir, 0.08), eye = new THREE.Vector3();
+    target.y += lift;
+    const light = Board3D.glow(hex, 0, 7), back = new THREE.Vector3(-dir.x, 0, -dir.z);
+    const dark = { k: 1 };
+    // her wings fold and the light comes back once her prey is gone
+    const settle = () => Promise.all([
+      tw(u, { rise: 0, spread: 0, lean: 0 }, { duration: 620, easing: "inOut", onUpdate: () => u.gale.multiplyScalar(0.9) }),
+      tw(dark, { k: 1 }, { duration: 420, easing: "out", onUpdate: () => Gfx3D.setDim(dark.k) }),
+    ]);
+    try {
+      // 1. night gathers
+      Sound.voidGather(0.95);
+      if (!skipped) {
+        Board3D.scene.add(light);
+        VoidFire3D.gather(0.95, { from, hit: target, body: def, tall, lift });
+      }
+      const s = { t: 0 };
+      tw(u, { spread: 1 }, { duration: 520, easing: "outBack" });
+      await Promise.all([
+        tw(u, { rise: 0.4, lean: 0.17 }, { duration: 850, easing: "inOut" }),
+        tw(dark, { k: 0.45 }, { duration: 850, easing: "inOut", onUpdate: () => Gfx3D.setDim(dark.k) }),
+        tw(s, { t: 1 }, {
+          duration: 850, easing: "linear",
+          onUpdate: () => {
+            u.gale.copy(back).multiplyScalar(3.5 * s.t).setY(6.5 * s.t);          // the air is dragged up round her
+            light.position.copy(from(eye));
+            light.intensity = 3.2 * s.t * s.t;
+          },
+        }),
+      ]);
+      await pause(100);
+
+      // 2. the lance
+      Sound.voidLance(POUR);
+      if (!skipped) VoidFire3D.loose({ pour: POUR, burn: POUR + 0.5, ground: prey });
+      tw(u, { lean: -0.13 }, { duration: 130, easing: "out" });
+      tw(atk.position, { x: home.x - dir.x * 0.1, z: home.z - dir.z * 0.1 }, { duration: 130, easing: "out" });
+      Board3D.shake(0.07);
+      let hit = false;
+      const b = { t: 0 };
+      await tw(b, { t: 1 }, {
+        duration: POUR * 1000,
         onUpdate: () => {
           if (skipped) return;
-          const o = origin();
-          size = c.k;
-          light.intensity = c.k * 4;
-          feed(o);
-          for (let i = 0; i < 2; i++) {
-            const from = o.clone().add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(0.8));
-            puff(from, o.clone().sub(from).multiplyScalar(3), pick(VOID), 0.35, 0.3);
+          const now = performance.now(), full = Math.min(1, b.t * 9) * Math.min(1, (1 - b.t) * 8);
+          u.gale.copy(back).multiplyScalar(13 * full).setY(2.5 * full);
+          light.position.copy(target).addScaledVector(dir, -0.4).setY(target.y + 0.3);
+          light.intensity = full * (6.5 + Math.sin(now * 0.037) * 1.2 + Math.random() * 1.6);
+          Board3D.shake(0.03 * full);
+          if (!hit && b.t > 0.1) {
+            hit = true;
+            Sound.voidHit();
+            Board3D.shake(0.3);
+            clip(def, "Hit_A");
+            charred(def, 1500, 0x07040f, 0x6a1cff);
+            // driven back, heels dug in
+            tw(def.position, { x: prey.x + dir.x * 0.2, z: prey.z + dir.z * 0.2 }, { duration: 420, easing: "out" });
           }
+          if (hit) def.rotation.z = Math.sin(now * 0.05) * 0.018;
         },
-      }),
-    ]);
-    await pause(110);
-    // the lance: a torrent of violet fire
-    Sound.voidBeam(1.05);
-    const start = origin(), end = hitPoint(def);
-    const axis = end.clone().sub(start), len = axis.length();
-    axis.normalize();
-    let hit = false, glowAt = 0;
-    last = performance.now();
-    const b = { t: 0 };
-    await tw(b, { t: 1 }, {
-      duration: 1050,
-      onUpdate: () => {
-        if (skipped) return;
-        const now = performance.now();
-        acc += Math.min(0.25, (now - last) / 1000); last = now;
-        const env = Math.min(1, b.t * 8, (1 - b.t) * 5);
-        size = 0.85 + env * 0.35;
-        feed(start);
-        light.position.copy(end);
-        light.intensity = (5 + Math.random() * 4) * env;
-        while (acc > 0.0016) {
-          acc -= 0.0016;
-          if (Math.random() > env) continue;
-          // a hot pale core wrapped in slower, darker, turbulent flame
-          const hot = Math.random() < 0.3;
-          const speed = hot ? 8 + Math.random() : 5.5 + Math.random() * 1.5;
-          const vel = axis.clone().multiplyScalar(speed).add(jitter(hot ? 0.3 : 1.1));
-          // born part-way along, so a slow frame still lays down an unbroken stream
-          const life = len / speed + (hot ? 0.05 : 0.14), age = Math.min(acc, life * 0.9);
-          puff(start.clone().add(jitter(hot ? 0.03 : 0.1)).addScaledVector(vel, age), vel,
-            hot ? 0x9a6cf0 : pick(VOIDFIRE), hot ? 0.45 + Math.random() * 0.25 : 0.8 + Math.random() * 0.6, life - age);
-        }
-        if (!hit && b.t > 0.14) {
-          hit = true;
-          Sound.boom();
-          Board3D.shake(0.14);
-          Board3D.dustRing(def.position, hex);
-          clip(def, "Hit_A");
-          burnOn(def, 1300, VOID);
-        }
-        if (hit && Math.random() < 0.35) Board3D.spawnBurst(end, 0xe2c8ff, 2, 2.2);
-        if (hit && now - glowAt > 230) { glowAt = now; flashHit(def, 0x9a4dff); }
-      },
-    });
-    Board3D.scene.remove(light);
-    flashLight(end, hex, 4, 500, 6);
-    def.userData.unmade = true;
-    const e = { k: size };
-    Tween.to(e, { k: 0.02 }, { duration: 320, easing: "in", onUpdate: () => { halo.scale.setScalar(0.75 * e.k); heart.scale.setScalar(0.3 * e.k); } })
-      .then(() => discard(orb));
-    await tw(atk.position, { y: y0 }, { duration: 380, easing: "inOut" });
+      });
+      Board3D.scene.remove(light);
+      def.userData.unmade = settle;
+      tw(atk.position, { x: home.x, z: home.z }, { duration: 420, easing: "inOut" });
+    } finally {
+      Board3D.scene.remove(light);
+      if (skipped) {
+        VoidFire3D.stop();
+        Gfx3D.setDim(1);
+        Object.assign(u, { rise: 0, spread: 0, lean: 0 });
+        u.gale.set(0, 0, 0);
+        def.userData.unmade = null;
+      }
+    }
   }
 
-  // touched by the void: the piece comes apart into violet motes and is gone
+  // Unmade: it comes apart into embers, which are drawn into a dark swirl, and the swirl snaps shut.
   async function voidDeath(def) {
-    Sound.death();
-    const h = (def.userData.height || 1), base = def.position.clone();
-    const lift = def.userData.lift || 0;
-    flashLight(hitPoint(def), 0xb36bff, 5, 900, 6);
-    const s = { k: 0 }, sc = def.scale.clone();
-    await tw(s, { k: 1 }, {
-      duration: 900, easing: "in",
+    const settle = def.userData.unmade, LAST = 1.15;
+    const mid = (def.userData.height || 1) * 0.55 + (def.userData.lift || 0), base = def.position.clone(), sc = def.scale.clone();
+    const sink = base.clone().setY(base.y + mid + 0.18), light = Board3D.glow(0x8a3cff, 0, 5);
+    Sound.voidSwallow(LAST);
+    if (!skipped) {
+      VoidFire3D.unmake(sink, LAST);
+      light.position.copy(sink);
+      Board3D.scene.add(light);
+    }
+    const s = { t: 0 };
+    await tw(s, { t: 1 }, {
+      duration: LAST * 1000, easing: "linear",
       onUpdate: () => {
-        def.scale.set(sc.x * (1 - s.k * 0.9), sc.y * (1 - s.k * 0.35), sc.z * (1 - s.k * 0.9));
-        def.position.y = base.y + s.k * 0.25;
-        if (skipped) return;
-        for (let i = 0; i < 3; i++) {
-          const a = Math.random() * Math.PI * 2, r = 0.22 * (1 - s.k * 0.7) * Math.random();
-          puff(new THREE.Vector3(base.x + Math.cos(a) * r, lift + Math.random() * h * 0.9 + s.k * 0.25, base.z + Math.sin(a) * r),
-            new THREE.Vector3(Math.cos(a) * 0.3, 0.5 + Math.random() * 0.8, Math.sin(a) * 0.3), pick(VOID), 0.3 + Math.random() * 0.3, 0.7);
-        }
+        // it holds for a moment, embers streaming off it, then goes all at once
+        const k = Math.pow(Math.max(0, (s.t - 0.22) / 0.72), 2.2), left = Math.max(0.001, 1 - k);
+        def.scale.set(sc.x * left, sc.y * left, sc.z * left);
+        def.position.y = sink.y - (sink.y - base.y) * left;
+        def.rotation.y += k * 0.16;
+        light.intensity = 2.5 * s.t;
       },
     });
     def.visible = false;
-    Board3D.spawnBurst(base.clone().setY(lift + h * 0.6), 0xe2c8ff, 20, 2.4);
-    await pause(350);
+    Board3D.scene.remove(light);
+    if (!skipped) { Board3D.shake(0.16); flashLight(sink, 0xb58cff, 9, 420, 7); }
+    await Promise.all([settle(), pause(420)]);
+    Gfx3D.setDim(1);
   }
 
   async function fireballSpell(atk, def, dir, hex) {
@@ -610,11 +601,11 @@ const Battle3D = (() => {
   }
 
   // Burnt black: the figure darkens and chars while embers smoulder in the cracks.
-  function charred(def, ms) {
+  function charred(def, ms, sootHex = 0x0b0807, coalHex = 0x8a1c02) {
     const skins = new Set();
     def.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.color && m.emissive) skins.add(m); });
     const was = [...skins].map(m => ({ m, color: m.color.clone(), emissive: m.emissive.clone(), k: m.emissiveIntensity, rough: m.roughness }));
-    const soot = new THREE.Color(0x0b0807), coal = new THREE.Color(0x8a1c02), s = { t: 0 };
+    const soot = new THREE.Color(sootHex), coal = new THREE.Color(coalHex), s = { t: 0 };
     Tween.to(s, { t: 1 }, {
       duration: ms, easing: "out",
       onUpdate: () => {
@@ -1298,7 +1289,9 @@ const Battle3D = (() => {
     const mid = stop.clone().lerp(D, 0.5).setY(0);
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     if (perp.dot(Board3D.camera.position.clone().sub(mid)) < 0) perp.negate();
-    const camPos = perp.multiplyScalar(3.2 + fightGap * 0.65 + (atk.userData.fireDive ? 0.9 : 0)).setY(1.9).multiplyScalar(Board3D.shotScale()).add(mid);
+    // (stand further back, and look higher, for a phoenix's dive or a goddess with her wings up)
+    const back = atk.userData.fireDive ? 0.9 : spell === "void" ? 0.3 + (2.6 - fightGap) * 0.65 : 0, aim = atk.userData.fireDive ? 0.95 : spell === "void" ? 0.78 : 0.55;
+    const camPos = perp.multiplyScalar(3.2 + fightGap * 0.65 + back).setY(1.9).multiplyScalar(Board3D.shotScale()).add(mid);
     const camRestore = Board3D.cinematicRestore;
     // clear the shot: hide bystanders standing between the camera and the fight
     const hidden = [];
@@ -1318,7 +1311,7 @@ const Battle3D = (() => {
         }
       }
     }
-    if (!skipped) await Board3D.cinematicTo(camPos, mid.clone().add(new THREE.Vector3(0, atk.userData.fireDive ? 0.95 : 0.55, 0)), 620);
+    if (!skipped) await Board3D.cinematicTo(camPos, mid.clone().add(new THREE.Vector3(0, aim, 0)), 620);
 
     // square off
     await Promise.all([faceYaw(atk, Board3D.yawFor(dir)), faceYaw(def, Board3D.yawFor(dir.clone().negate()))]);

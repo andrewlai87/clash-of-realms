@@ -1676,7 +1676,7 @@ const Pieces3D = (() => {
       }
     }
     w.updateMatrixWorld(true);
-    const skeleton = new THREE.Skeleton(bones);
+    const skeleton = new THREE.Skeleton(bones), skins = [];
     for (const { geometry, material } of wingsProto) {
       const m = material.clone(), mesh = new THREE.SkinnedMesh(geometry, m);
       m.transparent = false;
@@ -1684,13 +1684,15 @@ const Pieces3D = (() => {
       m.depthWrite = true;
       m.side = THREE.DoubleSide;
       m.color.setHex(tint);
-      if (m.emissive) { m.emissive.setHex(emissive); m.emissiveIntensity = 0.25; }
+      if (m.emissive) { m.emissive.setHex(emissive); m.emissiveIntensity = 0.25; skins.push(m); }
       mesh.castShadow = true;
       mesh.frustumCulled = false;
       mesh.raycast = THREE.Mesh.prototype.raycast;       // taps test the folded wing, which is quick
       w.add(mesh);
       mesh.bind(skeleton);
     }
+    const dusk = new THREE.Color(emissive), violet = new THREE.Color(0x5c1c96);
+    w.userData.shine = k => { for (const m of skins) { m.emissive.copy(dusk).lerp(violet, k); m.emissiveIntensity = 0.25 + 0.3 * k; } };
     // pitch turns the feathers from hanging down to trailing behind; beat then
     // lifts (+) and lowers (-) the wing; bend curls the tips; raise tilts it in its own plane
     w.userData.pose = (pitch, beat, bend, raise, reach) => {
@@ -1746,10 +1748,13 @@ const Pieces3D = (() => {
       const idle = Math.sin(s * style.idleSpeed), stir = idle * style.idle;
       if (!f) {
         g.userData.stand = 1;
-        if (wings) wings.userData.pose(0, stir, stir * 0.6, 0, 1);
-        body.rotation.x = 0;
+        // `spell`: a queen gathering her power. rise: off the ground; spread: wings thrown open; lean: back (+) or into it (-)
+        const c = g.userData.spell, w = c ? c.spread : 0;
+        if (wings) wings.userData.pose(0, mix(stir, 0.35 + Math.sin(s * 17) * 0.025, w), mix(stir * 0.6, -0.2, w), w * 1.08, 1 + w * 0.35);
+        if (wings && c) wings.userData.shine(Math.max(0, w));
+        body.rotation.x = c ? c.lean : 0;
         body.position.z = 0;
-        return 0;
+        return c ? c.rise : 0;
       }
       g.userData.stand = 1 - smooth(f.u / 0.2) * smooth((1 - f.u) / 0.2);
       const u = f.u, air = smooth(u / 0.16) * smooth((1 - u) / 0.2), brake = smooth((u - 0.68) / 0.16) * smooth((1 - u) / 0.12);
@@ -1845,6 +1850,7 @@ const Pieces3D = (() => {
   //   pin(m): writes the matrix taking her units to the world at the waist
   //   hang:   the object whose bearing the skirt hangs from
   //   legs:   [[joint, joint, radius]] the cloth lies over
+  //   wind(): a gale to blow it about (a vector), or nothing
   const SKIRT_C = 24;
   const WAVE = 1024, turnOf = WAVE / (Math.PI * 2);
   const CREST = Float32Array.from({ length: WAVE }, (_, i) => 2 * Math.pow(0.5 + 0.5 * Math.cos(i / turnOf), 0.7) - 1);
@@ -1969,6 +1975,7 @@ const Pieces3D = (() => {
       for (let j = 0; j < K * C * 3; j++) { P[j] = G[j]; Q[j] = G[j]; }
       const keep = Math.pow(0.955, dt * 60) * dt / last, k2 = dt * dt;
       last = dt; clock = now;
+      const blow = opts.wind && opts.wind();
       for (let r = K; r < R; r++) {
         const f = free[r], pull = Math.min(0.5, (70 - 48 * f) * k2), wind = 0.75 * f * k2;
         for (let c = 0; c < C; c++) {
@@ -1978,6 +1985,10 @@ const Pieces3D = (() => {
             const p = P[j + k];
             P[j + k] = p + (p - Q[j + k]) * keep + (G[j + k] - p) * pull;
             Q[j + k] = p;
+          }
+          if (blow) {                                       // a gale, in flurries
+            const w = f * k2 * (0.65 + 0.35 * Math.sin(s * 12 + a * 3 - r * 0.8));
+            P[j] += blow.x * w; P[j + 1] += blow.y * w; P[j + 2] += blow.z * w;
           }
           P[j] += (Math.cos(a) * gust + Math.sin(s * 1.1) * 0.8) * wind;
           P[j + 2] += (Math.sin(a) * gust + Math.cos(s * 0.8) * 0.8) * wind;
@@ -2380,6 +2391,8 @@ const Pieces3D = (() => {
       },
     };
     flight = wingFlight(g, wings, body, wingStyle);
+    const spell = g.userData.spell = { rise: 0, spread: 0, lean: 0, gale: new THREE.Vector3() };       // driven by the battle code
+    const wind = () => (spell.gale.x || spell.gale.y || spell.gale.z ? spell.gale : null);
     g.rotation.y = Math.PI;
     // a black silk skirt, fitted over the hips and opening toward the floor
     const rows = NYX_FIT.map(([y, r]) => ({ x: 0.065, z: -0.02, y, r: r.map(k => k / 1000 + 0.004) }));
@@ -2393,8 +2406,9 @@ const Pieces3D = (() => {
       cloth: new THREE.MeshStandardMaterial({ color: 0x2b2638, roughness: 0.4, metalness: 0.3 }),
       trim: new THREE.MeshStandardMaterial({ color: 0x6a5a9c, roughness: 0.35, metalness: 0.7 }),
       pin: m => { fig.updateWorldMatrix(true, false); m.copy(fig.matrixWorld); },
+      wind,
     });
-    const hair = Hair3D.nyx.grow(fig, { moving: () => g.userData.fly });
+    const hair = Hair3D.nyx.grow(fig, { moving: () => g.userData.fly || wind(), wind });
     g.userData.postAnimate = () => { skirt(); hair(); };
     return g;
   }

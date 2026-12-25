@@ -6,7 +6,7 @@
  * chains hang inside the fall; they trail and swing as she moves, and the locks
  * go with them (the graphics chip does the bending).
  *
- *   const sway = Hair3D.nyx.grow(fig, { moving });              for a statue
+ *   const sway = Hair3D.nyx.grow(fig, { moving, wind });        for a statue
  *   const sway = Hair3D.seraph.follow(g, { head, back, moving, folded }); for a moving body
  *   call sway() once a frame
  *
@@ -279,7 +279,7 @@ const Hair3D = (() => {
       return m;
     }
 
-    function grow(fig, { moving }) {
+    function grow(fig, { moving, wind }) {
       const { geo, map } = build(), chains = BACK + 2, n = chains * JOINTS, v = new THREE.Vector3();
       const bones = [], inverses = [], rest = new Float32Array(n * 3);
       for (let c = 0; c < chains; c++) for (let j = 0; j < JOINTS; j++) {
@@ -307,7 +307,7 @@ const Hair3D = (() => {
         const still = !moving() && Math.hypot(v.x - was.x, v.z - was.z) < 1e-4;
         was.copy(v);
         if (still && hung > 2 && (rested = !rested)) return;        // standing still, every other frame is plenty
-        const now = performance.now(), gap = now - clock, dt = Math.min(1 / 30, Math.max(1 / 240, gap / 1000)), s = now * 0.001, size = v.setFromMatrixScale(M).x;
+        const now = performance.now(), gap = now - clock, dt = Math.min(1 / 30, Math.max(1 / 240, gap / 1000)), s = now * 0.001, size = v.setFromMatrixScale(M).x, blow = wind && wind();
         clock = now;
         let far = 0;
         for (let i = 0; i < n; i++) {
@@ -323,6 +323,10 @@ const Hair3D = (() => {
             if (!j) { for (let k = 0; k < 3; k++) P[i + k] = Q[i + k] = G[i + k]; continue; }
             const pull = Math.min(0.5, (60 - 44 * f) * k2), gust = Math.sin(s * 1.3 + c * 0.7 - j * 0.5) + 0.6 * Math.sin(s * 2.1 - c * 1.1 + j * 0.3);
             for (let k = 0; k < 3; k++) { const p = P[i + k]; P[i + k] = p + (p - Q[i + k]) * keep + (G[i + k] - p) * pull; Q[i + k] = p; }
+            if (blow) {                            // a gale, in flurries
+              const w = f * k2 * (0.65 + 0.35 * Math.sin(s * 13 + c * 1.9 - j * 1.1)) * (c < BACK ? 1 : 0.3);
+              P[i] += blow.x * w; P[i + 1] += blow.y * w; P[i + 2] += blow.z * w;
+            }
             P[i] += gust * 0.42 * f * k2 * (c < BACK ? 1 : 0.4);
             P[i + 2] += Math.cos(s * 1.1 + c * 0.5 - j * 0.4) * 0.4 * f * k2 * (c < BACK ? 1 : 0.4);
           }

@@ -227,13 +227,35 @@ const Sound = (() => {
     },
     // a fireball bursting
     whoomp()  { sweep({ dur: 0.8, f0: 1400, f1: 120, q: 0.5, vol: 0.55, attack: 0.012, type: "lowpass" }); tone(95, 0.55, "sine", 0.28, 0, 38); crackle(0.5, 0.05, 0.12); },
-    // Nyx's torrent: a deep unsteady hum under rushing, hissing energy
-    voidBeam(dur = 1.05) {
-      voice({ f0: 55, f1: 49, dur, vol: 0.22, attack: 0.05, wobble: 5, rate: 7, cutoff: 500 });
-      voice({ f0: 82.5, f1: 110, dur, vol: 0.1, attack: 0.05, wobble: 9, rate: 11, cutoff: 900 });
-      voice({ type: "sine", f0: 660, f1: 990, dur, vol: 0.035, attack: 0.1, wobble: 40, rate: 13 });
-      sweep({ dur, f0: 500, f1: 1300, f2: 400, q: 0.8, vol: 0.2, attack: 0.05, hold: dur * 0.6 });
-      sweep({ dur, f0: 3000, f1: 6500, f2: 2500, q: 2, vol: 0.05, attack: 0.1, hold: dur * 0.5 });
+    // Nyx gathers the night: a deep swell, the air rushing in, a rising whine
+    voidGather(dur = 0.95) {
+      voice({ type: "sine", f0: 36, f1: 74, dur: dur + 0.1, vol: 0.34, attack: dur * 0.7 });
+      voice({ f0: 48, f1: 118, dur, vol: 0.13, attack: dur * 0.8, wobble: 7, rate: 11, cutoff: 520 });
+      sweep({ dur, f0: 260, f1: 2600, q: 1.6, vol: 0.2, attack: dur * 0.85 });
+      voice({ type: "sine", f0: 220, f1: 880, dur, vol: 0.035, attack: dur * 0.8, wobble: 14, rate: 19 });
+    },
+    // the lance: a crack as it lets go, then a heavy, tearing roar
+    voidLance(dur = 1.45) {
+      sweep({ dur: 0.22, f0: 3800, f1: 300, q: 0.6, vol: 0.45, attack: 0.002 });
+      tone(120, 0.7, "sine", 0.4, 0, 30);
+      sweep({ dur, f0: 210, f1: 520, f2: 150, q: 0.5, vol: 0.5, attack: 0.04, hold: dur * 0.6, type: "lowpass" });
+      sweep({ dur, f0: 700, f1: 1700, f2: 420, q: 0.9, vol: 0.2, attack: 0.05, hold: dur * 0.6 });
+      voice({ f0: 41, f1: 36, dur, vol: 0.3, attack: 0.03, wobble: 6, rate: 23, cutoff: 420 });
+      voice({ f0: 82, f1: 98, dur, vol: 0.13, attack: 0.05, wobble: 11, rate: 13, cutoff: 1000 });
+      voice({ type: "sine", f0: 740, f1: 990, dur, vol: 0.03, attack: 0.1, wobble: 60, rate: 17 });
+      crackle(dur * 0.9, 0.06, 0.13);
+    },
+    voidHit() {
+      sweep({ dur: 0.9, f0: 900, f1: 60, q: 0.5, vol: 0.6, attack: 0.004, type: "lowpass" });
+      tone(78, 0.8, "sine", 0.42, 0, 27);
+    },
+    // drawn in, faster and faster, and shut
+    voidSwallow(dur = 1.15) {
+      sweep({ dur, f0: 300, f1: 3400, q: 1.8, vol: 0.2, attack: dur * 0.9 });
+      voice({ type: "sine", f0: 60, f1: 210, dur, vol: 0.16, attack: dur * 0.85, wobble: 9, rate: 15 });
+      crackle(dur * 0.8, 0.05, 0.07);
+      sweep({ dur: 0.09, f0: 2600, f1: 500, q: 0.7, vol: 0.45, when: dur, attack: 0.001 });
+      tone(96, 0.55, "sine", 0.42, dur, 26);
     },
     // dark energy gathering
     charge(dur = 0.7) {

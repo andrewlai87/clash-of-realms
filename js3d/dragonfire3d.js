@@ -199,5 +199,5 @@ const DragonFire3D = (() => {
 
   function stop() { run = null; if (mesh) mesh.visible = false; }
 
-  return { build, ready, draw, loose, stop, get mesh() { return mesh; } };
+  return { build, ready, draw, loose, stop, clouds, get mesh() { return mesh; } };
 })();
