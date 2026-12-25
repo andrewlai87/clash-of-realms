@@ -280,6 +280,25 @@ const Sound = (() => {
       voice({ type: "sine", f0: 90, f1: 360, dur, vol: 0.12, attack: dur * 0.6, wobble: 12, rate: 17 });
       sweep({ dur, f0: 400, f1: 3600, q: 3, vol: 0.1, attack: dur * 0.8 });
     },
+    // the Golem: stone grinding on stone, a blow that splits the ground, and lava welling up
+    golemHeave() {
+      sweep({ dur: 0.95, f0: 70, f1: 230, q: 0.8, vol: 0.5, attack: 0.55, type: "lowpass" });
+      voice({ f0: 42, f1: 74, dur: 0.95, vol: 0.2, attack: 0.5, wobble: 14, rate: 17, cutoff: 420 });
+      crackle(0.9, 0.1, 0.1);
+    },
+    quakeSlam() {
+      sweep({ dur: 0.12, f0: 3400, f1: 500, q: 0.6, vol: 0.55, attack: 0.001 });
+      tone(92, 1.1, "sine", 0.55, 0, 24);
+      sweep({ dur: 1.3, f0: 800, f1: 50, q: 0.5, vol: 0.65, attack: 0.003, type: "lowpass" });
+      crackle(0.7, 0.03, 0.26);
+      voice({ f0: 48, f1: 30, dur: 1.2, vol: 0.2, attack: 0.02, wobble: 12, rate: 13, cutoff: 260 });
+    },
+    moltenOpen() {
+      sweep({ dur: 1.5, f0: 240, f1: 620, f2: 160, q: 0.6, vol: 0.34, attack: 0.12, hold: 0.6, type: "lowpass" });
+      sweep({ dur: 1.4, f0: 5200, f1: 2600, q: 0.7, vol: 0.09, attack: 0.1, hold: 0.5 });
+      [0.15, 0.38, 0.62, 0.8, 1.05].forEach((t, i) => tone(70 + (i * 37) % 60, 0.2, "sine", 0.17, t, 190));
+      crackle(1.2, 0.1, 0.1);
+    },
     // great timbers: a creaking heave, then a splintering blow
     creak()   { voice({ f0: 95, f1: 150, dur: 0.55, vol: 0.1, attack: 0.1, wobble: 30, rate: 23, cutoff: 1300 }); crackle(0.5, 0.05, 0.06); },
     woodCrack() {

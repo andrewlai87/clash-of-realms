@@ -2605,8 +2605,6 @@ const Pieces3D = (() => {
   const heavySrc = {};
   const heavyMaps = {};
 
-  const ARM_UP = 1.9;      // radians about the side axis that bring a hanging arm overhead
-
   function buildHeavy(type, color) {
     const cfg = HEAVY[color], src = heavySrc[color];
     if (type !== "r" || !src) return null;
@@ -2644,19 +2642,30 @@ const Pieces3D = (() => {
       rot.setFromAxisAngle(side, angle);
       b.quaternion.premultiply(pq).premultiply(rot).premultiply(pq.invert());
     };
-    // the treant's great branch slam: armRaise swings both limbs up and over,
-    // armGrow swells them into heavy boughs. (Set userData.roots instead of
-    // userData.slam to bring back the root-eruption attack.)
-    g.userData.armRaise = 0;
-    g.userData.armGrow = 0;
+    // for their slams: armLift (0 to 1) takes both arms out of the idle and points them at
+    // armAngle (0 hangs straight down, 1.57 reaches forward, 3.14 overhead); armGrow swells
+    // them, and bend leans the body from the waist (+ back, - forward)
+    const pose = g.userData.pose = { armLift: 0, armAngle: 0.6, armGrow: 0, bend: 0 };
+    const facing = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
+    limbs[0].hand = bone(/R_Hand_\d+$|^R_wrist/);
+    limbs[1].hand = bone(/L_Hand_\d+$|^L_wrist/);
+    const waist = bone(/Waist_\d+$|^spine|^Spine|^waist/);
     if (color === "w") g.userData.slam = true;
     const armRest = limbs.map(l => l.arm && l.arm.scale.clone());
     g.userData.postAnimate = () => {
-      const raise = g.userData.armRaise;
-      limbs.forEach((l, i) => { if (l.arm) l.arm.scale.copy(armRest[i]).multiplyScalar(1 + g.userData.armGrow * 0.75); });
-      if (walk.amp < 0.001 && Math.abs(raise) < 0.001) return;
+      limbs.forEach((l, i) => { if (l.arm) l.arm.scale.copy(armRest[i]).multiplyScalar(1 + pose.armGrow * 0.75); });
+      if (walk.amp < 0.001 && pose.armLift < 0.001 && Math.abs(pose.bend) < 0.001) return;
       side.set(1, 0, 0).applyQuaternion(g.quaternion);
-      if (Math.abs(raise) > 0.001) for (const l of limbs) swing(l.arm, raise * ARM_UP);
+      if (Math.abs(pose.bend) > 0.001) swing(waist, pose.bend);
+      if (pose.armLift > 0.001) {
+        facing.set(0, 0, -1).applyQuaternion(g.quaternion);
+        for (const l of limbs) {
+          if (!l.arm || !l.hand) continue;
+          l.hand.updateWorldMatrix(true, false);
+          to.setFromMatrixPosition(l.hand.matrixWorld).sub(from.setFromMatrixPosition(l.arm.matrixWorld));
+          swing(l.arm, (pose.armAngle - Math.atan2(to.dot(facing), -to.y)) * pose.armLift);
+        }
+      }
       if (walk.amp < 0.001) return;
       for (const l of limbs) {
         const ph = walk.phase + l.off;

@@ -64,7 +64,7 @@ const Magic3D = (() => {
     });
   }
 
-  const parts = () => [VoidFire3D, HolyFire3D];
+  const parts = () => [VoidFire3D, HolyFire3D, Quake3D];
   return {
     RND, finish, shared, layer, swarm, warm,
     build: scene => { for (const p of parts()) p.build(scene); },

@@ -1056,91 +1056,6 @@ const Battle3D = (() => {
     return m;
   }
 
-  async function rootStrike(atk, def, dir) {
-    const u = atk.userData, D = def.position.clone();
-    Sound.magic();
-    // rear up, limbs overhead
-    await Promise.all([
-      tw(u, { armRaise: 1 }, { duration: 520, easing: "out" }),
-      tw(atk.rotation, { x: 0.16 }, { duration: 520, easing: "out" }),
-    ]);
-    await pause(140);
-    // and bring them down on the earth
-    await Promise.all([
-      tw(u, { armRaise: 0.28 }, { duration: 170, easing: "in" }),
-      tw(atk.rotation, { x: -0.3 }, { duration: 170, easing: "in" }),
-    ]);
-    Sound.thud();
-    Sound.boom();
-    Board3D.shake(0.22);
-    const front = atk.position.clone().addScaledVector(dir, 0.45);
-    Board3D.dustRing(front);
-    // the ground splits in a jagged line toward the prey
-    const cracks = [];
-    if (!skipped) {
-      const perp = new THREE.Vector3(-dir.z, 0, dir.x), len = front.distanceTo(D);
-      const n = Math.max(3, Math.round(len / 0.22));
-      let from = front.clone().setY(0.013);
-      for (let i = 1; i <= n; i++) {
-        const to = front.clone().lerp(D, i / n).addScaledVector(perp, i === n ? 0 : (Math.random() - 0.5) * 0.2).setY(0.013);
-        const seg = new THREE.Mesh(new THREE.PlaneGeometry(0.05 + Math.random() * 0.04, from.distanceTo(to) * 1.08),
-          new THREE.MeshBasicMaterial({ color: 0x120c08, transparent: true, opacity: 0.9, depthWrite: false }));
-        seg.position.copy(from).lerp(to, 0.5);
-        seg.rotation.x = -Math.PI / 2;
-        seg.rotation.z = Math.atan2(to.x - from.x, to.z - from.z) + Math.PI;
-        seg.visible = false;
-        Board3D.scene.add(seg);
-        cracks.push(seg);
-        from = to;
-      }
-      const c = { k: 0 };
-      let shown = 0;
-      await tw(c, { k: 1 }, {
-        duration: 90 + len * 150,
-        onUpdate: () => {
-          const upTo = Math.round(c.k * cracks.length);
-          for (; shown < upTo; shown++) {
-            cracks[shown].visible = true;
-            Board3D.spawnBurst(cracks[shown].position, 0xbea573, 3, 1.4);
-          }
-        },
-      });
-    }
-    // roots erupt around the prey and coil shut
-    Sound.thud();
-    Board3D.shake(0.16);
-    Board3D.dustRing(D);
-    Board3D.spawnBurst(D.clone().setY(0.15), 0x7fbf5a, 22, 3);
-    const h = (def.userData.height || 1) + (def.userData.lift || 0) * 0.6;
-    const roots = [];
-    if (!skipped) {
-      for (let i = 0; i < 6; i++) {
-        const r = makeRoot(D, h * (0.7 + (i % 3) * 0.14), i * Math.PI / 3 + Math.random() * 0.4, (i % 2 ? 1 : -1) * (0.7 + Math.random() * 0.35), def.userData.heavy ? 0.52 : 0.4);
-        Board3D.scene.add(r);
-        roots.push(r);
-      }
-    }
-    const grow = { k: 0 };
-    let struck = false;
-    await tw(grow, { k: 1 }, {
-      duration: 520, easing: "out",
-      onUpdate: () => {
-        for (const r of roots) r.geometry.setDrawRange(0, Math.floor(grow.k * r.userData.full / 3) * 3);
-        if (!struck && grow.k > 0.5) {
-          struck = true;
-          flashHit(def, 0x6fae4a);
-          clip(def, "Hit_A");
-          Board3D.spawnBurst(hitPoint(def), 0x7fbf5a, 14, 2.4);
-        }
-      },
-    });
-    def.userData.entangled = { roots, cracks };
-    await Promise.all([
-      tw(u, { armRaise: 0 }, { duration: 380, easing: "out" }),
-      tw(atk.rotation, { x: 0 }, { duration: 380, easing: "out" }),
-    ]);
-  }
-
   // held fast by roots, the piece is drawn down into the earth
   async function rootDeath(def) {
     const { roots, cracks } = def.userData.entangled;
@@ -1171,10 +1086,10 @@ const Battle3D = (() => {
 
   // the treant heaves both limbs overhead, swollen into great boughs, and brings them down
   async function branchSlam(atk, def, dir) {
-    const u = atk.userData, D = def.position.clone();
+    const u = atk.userData.pose, D = def.position.clone();
     Sound.creak();
     await Promise.all([
-      tw(u, { armRaise: 1.6, armGrow: 1 }, { duration: 620, easing: "out" }),
+      tw(u, { armLift: 1, armAngle: 3.3, armGrow: 1 }, { duration: 620, easing: "out" }),
       tw(atk.rotation, { x: 0.24 }, { duration: 620, easing: "out" }),
       tw(atk.position, { y: 0.06 }, { duration: 620, easing: "out" }),
     ]);
@@ -1182,7 +1097,7 @@ const Battle3D = (() => {
     Sound.swoosh(true);
     const home = atk.position.clone();
     await Promise.all([
-      tw(u, { armRaise: 0.62 }, { duration: 150, easing: "in" }),
+      tw(u, { armAngle: 1.2 }, { duration: 150, easing: "in" }),
       tw(atk.rotation, { x: -0.42 }, { duration: 150, easing: "in" }),
       tw(atk.position, { x: home.x + dir.x * 0.3, z: home.z + dir.z * 0.3, y: 0 }, { duration: 150, easing: "in" }),
     ]);
@@ -1224,43 +1139,90 @@ const Battle3D = (() => {
     }
     await pause(380);
     await Promise.all([
-      tw(u, { armRaise: 0, armGrow: 0 }, { duration: 420, easing: "inOut" }),
+      tw(u, { armLift: 0, armGrow: 0 }, { duration: 420, easing: "inOut" }),
       tw(atk.rotation, { x: 0 }, { duration: 420, easing: "out" }),
       tw(atk.position, { x: home.x, z: home.z }, { duration: 420, easing: "out" }),
     ]);
   }
 
-  async function golemStrike(atk, def, dir, glowColor) {
-    const p = atk.userData.parts || {};
-    Sound.magic();
-    // wind up: both fists overhead
-    await Promise.all([
-      p.armR ? tw(p.armR.rotation, { x: 2.7 }, { duration: 420, easing: "out" }) : null,
-      p.armL ? tw(p.armL.rotation, { x: 2.7 }, { duration: 420, easing: "out" }) : null,
-      tw(atk.rotation, { x: 0.18 }, { duration: 420, easing: "out" }),
-    ].filter(Boolean));
-    await pause(150);
-    // double-fist slam
-    Sound.thud();
-    const lx = atk.position.x + dir.x * 0.4, lz = atk.position.z + dir.z * 0.4;
-    await Promise.all([
-      tw(atk.position, { x: lx, z: lz }, { duration: 150, easing: "in" }),
-      tw(atk.rotation, { x: -0.35 }, { duration: 150, easing: "in" }),
-      p.armR ? tw(p.armR.rotation, { x: 0.4 }, { duration: 140, easing: "in" }) : null,
-      p.armL ? tw(p.armL.rotation, { x: 0.4 }, { duration: 140, easing: "in" }) : null,
-    ].filter(Boolean));
-    Board3D.dustRing(def.position);
-    Board3D.spawnBurst(hitPoint(def), 0xbea573, 18, 3);
-    Board3D.shake(0.2);
-    flashHit(def);
-    clip(def, "Hit_A");
-    await pause(220);
-    await Promise.all([
-      tw(atk.position, { x: atk.position.x - dir.x * 0.25, z: atk.position.z - dir.z * 0.25 }, { duration: 280, easing: "out" }),
-      tw(atk.rotation, { x: 0 }, { duration: 280, easing: "out" }),
-      p.armR ? tw(p.armR.rotation, { x: 0 }, { duration: 280, easing: "out" }) : null,
-      p.armL ? tw(p.armL.rotation, { x: 0 }, { duration: 280, easing: "out" }) : null,
-    ].filter(Boolean));
+  // The Golem's lava flares, both fists go up, and they come down on the ground itself: it
+  // splits open in glowing cracks, and its prey sinks into molten rock. (quake3d.js)
+  async function golemStrike(atk, def, dir) {
+    const p = atk.userData.pose || {}, home = atk.position.clone(), D = def.position.clone(), fists = new THREE.Vector3();
+    const veins = [];
+    atk.traverse(o => { if (o.isMesh && o.material.emissive && o.material.emissiveMap) veins.push([o.material, o.material.emissiveIntensity]); });
+    const f = { k: 1 }, flare = () => { for (const [m, was] of veins) m.emissiveIntensity = was * f.k; };
+    const light = Board3D.glow(0xff6a1e, 0, 6);
+    Board3D.scene.add(light);
+    try {
+      // 1. he rears back, burning brighter
+      Sound.golemHeave();
+      light.position.copy(home).setY(1.1).addScaledVector(dir, 0.3);
+      Object.assign(p, { armAngle: 0.6 });
+      await Promise.all([
+        tw(p, { armLift: 1, armAngle: 3.05, armGrow: 0.3, bend: 0.32 }, { duration: 780, easing: "inOut" }),
+        tw(f, { k: 3.2 }, { duration: 780, easing: "in", onUpdate: () => { flare(); light.intensity = 1.5 * (f.k - 1); } }),
+        tw(atk.position, { x: home.x - dir.x * 0.08, z: home.z - dir.z * 0.08, y: 0.03 }, { duration: 780, easing: "inOut" }),
+      ]);
+      await pause(130);
+
+      // 2. down
+      Sound.swoosh(true);
+      await Promise.all([
+        tw(p, { armAngle: 0.62, bend: -0.78 }, { duration: 170, easing: "in" }),
+        tw(atk.position, { x: home.x + dir.x * 0.16, z: home.z + dir.z * 0.16, y: 0 }, { duration: 170, easing: "in" }),
+      ]);
+      Sound.quakeSlam();
+      fists.copy(atk.position).addScaledVector(dir, 0.72);
+      Board3D.shake(0.4);
+      if (!skipped) Quake3D.strike({ from: fists, at: D, hot: true });
+      light.intensity = 5;
+      light.position.copy(fists).setY(0.45);
+
+      // 3. the cracks reach the prey, and the ground lets go
+      await pause(170);
+      if (!skipped) Quake3D.open();
+      Sound.moltenOpen();
+      Board3D.shake(0.3);
+      light.position.copy(D).setY(0.4).addScaledVector(dir, -0.35);
+      clip(def, "Hit_A");
+      charred(def, 900, 0x140b08, 0x9a2203);
+      def.userData.ending = () => moltenDeath(def, light);
+      tw(f, { k: 1 }, { duration: 1300, easing: "out", onUpdate: flare });
+      await pause(260);
+      Promise.all([
+        tw(p, { armLift: 0, armGrow: 0, bend: 0 }, { duration: 760, easing: "inOut" }),
+        tw(atk.position, { x: home.x, z: home.z }, { duration: 760, easing: "inOut" }),
+      ]);
+    } finally {
+      if (skipped) {
+        Quake3D.stop();
+        Board3D.scene.remove(light);
+        Object.assign(p, { armLift: 0, armGrow: 0, bend: 0 });
+        f.k = 1; flare();
+        def.userData.ending = null;
+      }
+    }
+  }
+
+  // down into the molten rock, slowly at first, and it closes overhead
+  async function moltenDeath(def, light) {
+    const y0 = def.position.y, drop = (def.userData.height || 1) + (def.userData.lift || 0) + 0.35, s = { t: 0 }, tip = (Math.random() < 0.5 ? -1 : 1) * 0.2;
+    Sound.death();
+    await tw(s, { t: 1 }, {
+      duration: 1050, easing: "linear",
+      onUpdate: () => {
+        const k = s.t * s.t * (1.6 - 0.6 * s.t);
+        def.position.y = y0 - drop * k;
+        def.rotation.z = tip * s.t + Math.sin(s.t * 17) * 0.05 * (1 - s.t);
+        light.intensity = 4.5 + Math.sin(performance.now() * 0.02) + Math.random();
+      },
+    });
+    def.visible = false;
+    if (!skipped) Quake3D.close();
+    const l = { k: light.intensity };
+    await tw(l, { k: 0 }, { duration: 420, easing: "out", onUpdate: () => { light.intensity = l.k; } });
+    Board3D.scene.remove(light);
   }
 
   function hitPoint(def) {
@@ -1338,7 +1300,7 @@ const Battle3D = (() => {
     const type = attackerPiece[1];
     const spell = (type === "b" || type === "q") ? SPELLS[attackerPiece] : null;
     const flyer = !!atk.userData.flyer;
-    const reach = spell ? SPELL_REACH[spell] : flyer ? 1.25 : atk.userData.roots ? 2.1 : atk.userData.slam ? 1.0 : 0.95;
+    const reach = spell ? SPELL_REACH[spell] : flyer ? 1.25 : type === "r" ? (atk.userData.slam ? 1.0 : 1.35) : 0.95;
     const gap = Math.hypot(D.x - A.x, D.z - A.z);
     const stop = (flyer || gap - reach > 0.35) ? D.clone().sub(dir.clone().multiplyScalar(reach)) : A.clone();
     const fightGap = Math.hypot(D.x - stop.x, D.z - stop.z);
@@ -1347,8 +1309,8 @@ const Battle3D = (() => {
     const mid = stop.clone().lerp(D, 0.5).setY(0);
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     if (perp.dot(Board3D.camera.position.clone().sub(mid)) < 0) perp.negate();
-    // (stand further back, and look higher, for a phoenix's dive or a queen with her wings up)
-    const grand = atk.userData.fireDive ? [0.9, 0.95] : spell === "void" || spell === "blade" ? [0.3 + (2.6 - fightGap) * 0.65, 0.78] : [0, 0.55];
+    // (stand further back, and look higher, for a phoenix's dive, a queen with her wings up, or a rook's great swing)
+    const grand = atk.userData.fireDive ? [0.9, 0.95] : spell === "void" || spell === "blade" ? [0.3 + (2.6 - fightGap) * 0.65, 0.78] : type === "r" ? [0.75, 0.75] : [0, 0.55];
     const camPos = perp.multiplyScalar(3.2 + fightGap * 0.65 + grand[0]).setY(1.9).multiplyScalar(Board3D.shotScale()).add(mid);
     const camRestore = Board3D.cinematicRestore;
     // clear the shot: hide bystanders standing between the camera and the fight
@@ -1409,9 +1371,8 @@ const Battle3D = (() => {
     else if (flyer && atk.userData.breath) await breathStrike(atk, def, dir);
     else if (atk.userData.fireDive) await sunDive(atk, def, dir);
     else if (flyer) await swoopStrike(atk, def, dir, glowColor);
-    else if (atk.userData.roots) await rootStrike(atk, def, dir);
     else if (atk.userData.slam) await branchSlam(atk, def, dir);
-    else if (type === "r" && (!atk.userData.skinned || atk.userData.heavy)) await golemStrike(atk, def, dir, glowColor);
+    else if (type === "r" && (!atk.userData.skinned || atk.userData.heavy)) await golemStrike(atk, def, dir);
     else await meleeStrike(atk, def, dir, glowColor);
 
     await death(def);

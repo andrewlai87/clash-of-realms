@@ -44,6 +44,7 @@ const CODE = [
   "js3d/magic3d.js",
   "js3d/voidfire3d.js",
   "js3d/holyfire3d.js",
+  "js3d/quake3d.js",
   "js3d/battle3d.js",
   "js3d/questfx3d.js",
   "js3d/app3d.js",
