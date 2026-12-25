@@ -50,15 +50,9 @@ const Hair3D = (() => {
     frontEnd: 0.57, frontShade: [0.42, 0.85], frontDeg: [[286, 306], [62, 80]], frontWide: [0.008, 0.016], frontCurl: 0.017,
     shine: [0.03, 0.028, 0.038, 0.16],
   };
-  // The Seraph: golden, wavier, falling over her high collar and then over the top of
-  // her folded wings, which stand well out from her back (measured, like the rest).
-  const OVER_WINGS = [[1.62, -0.108], [1.56, -0.126], [1.51, -0.158], [1.45, -0.208], [1.39, -0.266], [1.33, -0.316], [1.26, -0.338], [1.18, -0.348], [1.1, -0.354], [1.0, -0.356]];
-  const BARE_BACK = [[1.62, -0.108], [1.56, -0.122], [1.51, -0.146], [1.45, -0.18], [1.38, -0.198], [1.3, -0.206], [1.2, -0.206], [1.0, -0.2]];
-  const along = (line, y) => {
-    let i = 0;
-    while (i < line.length - 2 && line[i + 1][0] > y) i++;
-    return lerp(line[i][1], line[i + 1][1], Math.max(0, Math.min(1, (line[i][0] - y) / (line[i][0] - line[i + 1][0]))));
-  };
+  // The Seraph: golden, wavier, falling over her high collar to just past her shoulders.
+  // It stops above her folded wings, which stand well out from her back lower down.
+  const LINE = [[1.62, -0.108], [1.56, -0.123], [1.51, -0.148], [1.45, -0.184], [1.39, -0.21], [1.33, -0.232], [1.0, -0.24]];
   const SERAPH = {
     CX: 0, CZ: -0.012,
     SCALP: [
@@ -72,20 +66,21 @@ const Hair3D = (() => {
       [1.749, [14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14]],
     ],
     NAPE: 1.6, WAIST: 1.12, PART: 1.749, TEMPLE: 1.67, SHOULDER: [1.56, 1.46], CHEST: [1.62, 1.5],
-    // `folded`: 1 with her wings at rest, 0 with them spread in the air, clear of her back
-    back: (t, x, folded = 1) => {
-      const y = 1.6 - t * 0.48, k = ease(y, 1.5, 1.38) * folded;
-      return lerp(along(BARE_BACK, y), along(OVER_WINGS, y), folded) + lerp(1.5, 0.35, k) * x * x;
+    back: (t, x) => {
+      const y = 1.6 - t * 0.48;
+      let i = 0;
+      while (i < LINE.length - 2 && LINE[i + 1][0] > y) i++;
+      return lerp(LINE[i][1], LINE[i + 1][1], Math.max(0, Math.min(1, (LINE[i][0] - y) / (LINE[i][0] - LINE[i + 1][0])))) + 1.2 * x * x;
     },
     widen: t => 1 + 0.12 * ease(t, 0, 0.2) + 0.3 * ease(t, 0.25, 0.9),
     leave: [-0.05, 0.16],
     FRONT: [-1, 1].map(k => [[0.088 * k, 1.67, 0.03], [0.096 * k, 1.61, 0.044], [0.095 * k, 1.55, 0.062], [0.09 * k, 1.49, 0.108], [0.086 * k, 1.43, 0.146], [0.084 * k, 1.37, 0.156], [0.088 * k, 1.31, 0.158]]),
-    RUNG: 0.06, TOP: 1.58, STEP: 0.088,
+    RUNG: 0.06, TOP: 1.58, STEP: 0.046, SWING: 0.2,
     COLORS: [0xb28844, 0xdeb468, 0xf7e2a8],
-    fade: [0.12, 0.1, 1, 0.42], FADE: 1.62,
+    fade: [0.1, 0.08, 1, 0.27], FADE: 1.64,
     layers: [[70, 0.004, 0.027, 0.66], [92, 0.009, 0.022, 0.86], [88, 0.015, 0.017, 1.02], [56, 0.02, 0.01, 1.15]],
-    ends: [1.12, 1.24], ragged: [0.07, 0.07, 0.04], waves: [10, 16], curl: 0.03,
-    frontEnd: 1.33, frontShade: [0.7, 1.05], frontDeg: [[284, 304], [56, 76]], frontWide: [0.007, 0.014], frontCurl: 0.02,
+    ends: [1.375, 1.42], ragged: [0.035, 0.035, 0.02], waves: [10, 16], curl: 0.03,
+    frontEnd: 1.43, frontShade: [0.7, 1.05], frontDeg: [[284, 304], [56, 76]], frontWide: [0.007, 0.014], frontCurl: 0.02,
     // loose strands over her carved bangs: [how many, from, to, lowest]
     bangs: [54, -56, 56, 1.65],
     shine: [0.1, 0.085, 0.05, 0.2],
@@ -377,7 +372,7 @@ const Hair3D = (() => {
       const FREE = [0, 0.45, 0.85, 1, 1, 1];                    // how far each joint is from going with her head
       const P = rest.map(() => new THREE.Vector3()), Q = rest.map(() => new THREE.Vector3()), G = rest.map(() => new THREE.Vector3());
       const away = new THREE.Vector3(), H = new THREE.Matrix4(), B = new THREE.Matrix4(), inv = new THREE.Matrix4(), out = new THREE.Matrix4(), qh = new THREE.Quaternion(), qb = new THREE.Quaternion(), q = new THREE.Quaternion(), was = new THREE.Vector3(1e9, 0, 0);
-      const lie = p => { p.z = Math.min(p.z, S.back((NAPE - p.y) / (NAPE - WAIST), p.x * 0.8, wings) + 0.008); };
+      const lie = p => { p.z = Math.min(p.z, S.back((NAPE - p.y) / (NAPE - WAIST), p.x * 0.8) + 0.008); };
       const stream = new THREE.Vector3();
       let clock = 0, last = 1 / 60, hung = 0, wings = 1;
       return () => {
@@ -428,7 +423,7 @@ const Hair3D = (() => {
             if (!f) continue;
             const behind = i < BACK * JOINTS, p = v.copy(P[i]).applyMatrix4(inv), o = w.copy(G[i]).applyMatrix4(inv), x0 = p.x, y0 = p.y, z0 = p.z;
             p.sub(o);
-            const most = (behind ? 0.3 : 0.08) * f, l = p.length();
+            const most = (behind ? S.SWING : 0.06) * f, l = p.length();
             if (l > most) p.multiplyScalar(most / l);
             p.add(o);
             if (behind) lie(p);
