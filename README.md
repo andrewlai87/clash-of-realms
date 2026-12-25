@@ -41,8 +41,10 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   toggle battles off entirely in the Menu.
 - **Made for the iPad** — the battlefield fills the screen either way up, with a few
   large buttons on top; a game in progress is remembered if the app is closed.
-- **AI opponent** — six difficulty levels, from Squire to Archmage,
-  minimax search with alpha-beta pruning. Or play a friend in local 2-player.
+- **AI opponent** — six difficulty levels, evenly spaced for a young player to
+  climb, from about 450 (Squire) through 900 (Knight, "Medium") to 1900 or more
+  (Archmage). Those are rough estimates. The lower levels slip up the way
+  children do: they leave a piece where it can be taken, or miss a threat. Or play a friend in local 2-player.
 - **Quests** — a campaign that teaches chess ideas, one realm each, in three
   lands. *Attack*: forks, pins, back-rank mates, skewers, discovered attacks
   and sacrifices. *Defense*: spotting the enemy's threat. *Endgame*: pawn endings, and checkmating a lone king against

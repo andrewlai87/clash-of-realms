@@ -249,7 +249,7 @@ const Quests = (() => {
       return { text: "Careful! That lets the enemy checkmate you.", back: 2 };
     }
     await still(sleep(60));
-    const reply = await still(AI.bestMove(Realm.copy(), "warlord"));
+    const reply = await still(AI.bestMove(Realm.copy(), "advisor"));
     const victim = reply && g.board[reply.to];
     if (victim && Tactics.winsMaterial(g, reply) && Tactics.VALUE[victim[1]] > Math.max(1, took)) {
       const name = NAMES[victim];

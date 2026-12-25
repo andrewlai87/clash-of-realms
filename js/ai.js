@@ -6,10 +6,11 @@
  * + MVV-LVA move ordering, and a material + piece-square-table evaluation
  * (bishop pair, doubled/passed pawns, tapered king safety).
  *
- * Six difficulty levels. The bottom four are fixed shallow depths with
- * blunder jitter (fast, deliberately imperfect). The top two are time-boxed
- * iterative deepening for real tactical strength — Warlord searches for
- * under a second, Archmage for a few seconds.
+ * Six difficulty levels, made for a nine-year-old to climb: Medium is meant to
+ * be a fair fight for a solid young player. The first five look a fixed number
+ * of moves ahead, and now and then they overlook what can be taken back, as
+ * children do (see `overlook`). Only Archmage gets a few seconds to search as
+ * deep as it can. The advisor isn't an opponent: hints and the quests ask it.
  *
  * In the page the search runs in a worker (ai-worker.js), so nothing freezes.
  */
@@ -97,13 +98,16 @@ const AI = (() => {
   // bonus for a passed pawn, indexed by ranks advanced from its start rank
   const PASSED_BONUS = [0, 6, 10, 18, 28, 42, 60, 0];
 
+  // `slips`: how often a move is made carelessly; `worst`: the most such a move may
+  // cost, in hundredths of a pawn. `jitter` blurs the choice between similar moves.
   const LEVELS = {
-    squire:    { label: "Squire",      depth: 1, jitter: 140 },
-    manatarms: { label: "Man-at-Arms", depth: 2, jitter: 55 },
-    knight:    { label: "Knight",      depth: 3, jitter: 15 },
-    champion:  { label: "Champion",    depth: 4, jitter: 0 },
-    warlord:   { label: "Warlord",     timeMs: 900,  maxDepth: 10, jitter: 0 },
-    archmage:  { label: "Archmage",    timeMs: 2800, maxDepth: 14, jitter: 0 },
+    squire:    { label: "Squire",      depth: 1, jitter: 140, slips: 0.35, worst: 1000 },
+    manatarms: { label: "Man-at-Arms", depth: 1, jitter: 140, slips: 0.2,  worst: 550 },
+    knight:    { label: "Knight",      depth: 2, jitter: 80,  slips: 0.4,  worst: 350 },
+    champion:  { label: "Champion",    depth: 2, jitter: 50,  slips: 0.1,  worst: 350 },
+    warlord:   { label: "Warlord",     depth: 3, jitter: 30,  slips: 0.1,  worst: 350 },
+    archmage:  { label: "Archmage",    timeMs: 2800, maxDepth: 14 },
+    advisor:   { label: "Advisor",     timeMs: 900,  maxDepth: 10 },
   };
 
   // thrown to unwind the search stack the instant the time budget expires;
@@ -225,7 +229,9 @@ const AI = (() => {
       if (best >= beta) return beta;
       if (best > alpha) alpha = best;
     }
-    if (qply >= MAX_QPLY) return alpha;
+    // still in check after all that: judge the board as it stands. (An endless score
+    // here once spoiled every move, and the computer had none to play.)
+    if (qply >= MAX_QPLY) return inCheck ? (mover === "w" ? evaluate(game) : -evaluate(game)) : alpha;
     const pseudo = game.pseudoMoves(mover);
     const moves = inCheck ? pseudo : pseudo.filter(m => isCapture(game, m) || m.promo === "q");
     orderMoves(game, moves, qply);
@@ -277,7 +283,23 @@ const AI = (() => {
   // is winning finds something better, and whoever is losing is glad of it.
   const again = game => seen.size > 1 && seen.has(game.key());
 
-  // Levels 1-4: a single fixed-depth search, fast enough to stay synchronous.
+  // A careless move: it likes how the board looks right after moving, and doesn't
+  // think about the answer. So a piece is left where it can be taken, or a threat
+  // is missed. Moves that would cost more than `worst` are spared.
+  function overlook(game, scored, top, worst) {
+    const side = game.turn === "w" ? 1 : -1;
+    let best = null, bestLook = -Infinity;
+    for (const { m, s } of scored) {
+      if (top - s > worst) continue;
+      game.make(m);
+      const look = side * evaluate(game) + (Math.random() * 2 - 1) * 120;
+      game.undo();
+      if (look > bestLook) { bestLook = look; best = m; }
+    }
+    return best;
+  }
+
+  // Levels 1-5: a single fixed-depth search, fast enough to stay synchronous.
   function bestMoveFixed(game, cfg) {
     const moves = game.legalMoves();
     if (moves.length === 0) return null;
@@ -286,19 +308,23 @@ const AI = (() => {
       [moves[i], moves[j]] = [moves[j], moves[i]];
     }
     orderMoves(game, moves, 0);
-    let best = null, bestScore = -Infinity;
+    let best = null, bestScore = -Infinity, top = -Infinity;
+    const scored = [];
     for (const m of moves) {
       game.make(m);
       let s;
       try { s = again(game) ? 0 : -search(game, cfg.depth - 1, -Infinity, Infinity, 1); }
       finally { game.undo(); }
+      scored.push({ m, s });
+      top = Math.max(top, s);
       if (cfg.jitter) s += (Math.random() * 2 - 1) * cfg.jitter;
       if (s > bestScore) { bestScore = s; best = m; }
     }
-    return best;
+    if (top < MATE_SCORE - 1000 && Math.random() < cfg.slips) return overlook(game, scored, top, cfg.worst) || best;
+    return best || moves[0];
   }
 
-  // Levels 5-6: iterative deepening against a wall-clock budget. Only a
+  // Archmage and the advisor: iterative deepening against a wall-clock budget. Only a
   // fully-completed depth's result is ever trusted — if TimeUp cuts a
   // deeper iteration short, its partial results are discarded and the
   // previous (shallower) iteration's best move is returned instead.
@@ -306,8 +332,8 @@ const AI = (() => {
   // next iteration tries the likely-best move first (a cheap stand-in for
   // full PV move ordering).
   // `sharp` stops looking at a root move once it can't beat the best so far. It
-  // sees further in the same time; hints use it, and the levels keep the
-  // strength they were tuned to.
+  // sees further in the same time; hints use it, and Archmage keeps the
+  // strength it was tuned to.
   async function iterativeDeepen(game, cfg, sharp) {
     let ordering = game.legalMoves();
     if (ordering.length === 0) return null;
@@ -368,7 +394,7 @@ const AI = (() => {
   }
 
   // Resolves the chosen move. `hintMs` asks for a hint: the best move that can be
-  // found in that time (with one of the timed levels).
+  // found in that time (ask the advisor).
   // Only the latest question matters: asking again drops the one before, which
   // then resolves null.
   function bestMove(game, level, hintMs) {

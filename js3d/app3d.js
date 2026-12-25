@@ -222,7 +222,7 @@
     const id = ++hintId;
     statusMsg.textContent = "Your advisors confer…";
     thinking(true);
-    const move = await AI.bestMove(game, "warlord", HINT_MS);
+    const move = await AI.bestMove(game, "advisor", HINT_MS);
     if (id !== hintId) return;                            // the position moved on while we thought
     thinking(false);
     if (state.busy || !move) return;
