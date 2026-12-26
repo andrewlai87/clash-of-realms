@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION with each release of the code.
  */
-const VERSION = "cor-v26";
+const VERSION = "cor-v27";
 
 const CODE = [
   ".",

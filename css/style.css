@@ -813,6 +813,7 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .gate-choices .btn { min-height: 56px; font-size: 18px; }
 .gate-times .gate-choices { display: grid; grid-template-columns: 1fr 1fr; }
 .gate-times .gate-choices .btn:not(.btn-ghost) { min-height: 78px; }
+.gate-times p b { color: #ffe2a0; }
 .gate-times .btn b { display: block; font-size: 28px; line-height: 1.1; }
 .gate-times .btn-ghost { grid-column: 1 / -1; }
 .gate-code { margin-top: 16px; padding: 14px; border-radius: 12px; border: 2px dashed var(--gold); background: #130d1e; font-size: 38px; font-weight: bold; letter-spacing: 4px; font-variant-numeric: lining-nums tabular-nums; user-select: text; -webkit-user-select: text; }

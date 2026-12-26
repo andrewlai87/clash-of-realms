@@ -280,9 +280,13 @@ const Parents = (() => {
 
   // ---------- the gate ----------
 
+  const playedToday = () => (save.log[today()] || [0, 0]).reduce((a, b) => a + b);
+
   async function pickTime() {
+    const played = playedToday(), more = played >= MIN;
     const v = await choose({
-      title: "How long this time?", text: "Only time with the game on screen counts.", cls: "gate-times",
+      title: more ? "How much more time today?" : "How long can they play today?", cls: "gate-times",
+      text: `${more ? `<b>Played today: ${words(played)}</b><br>` : ""}The clock stops when the game is closed. Unused minutes last until the end of the day.`,
       choices: [...TIMES.map(m => [`<b>${m}</b> minutes`, m]), ["Settings and play time", "page", true]],
     });
     if (v === "page") { await page(true); if (save.on && save.left <= 0) return pickTime(); }
@@ -425,7 +429,7 @@ const Parents = (() => {
         on("stop", () => { save.left = 0; store(); closeBox(); shut(true); done(); });
         // a change to the daily minutes counts from today, less what has been played already
         on("free", b => {
-          const free = +b.dataset.free, played = (save.log[today()] || [0, 0]).reduce((x, y) => x + y);
+          const free = +b.dataset.free, played = playedToday();
           if (free > save.free) save.left = Math.max(save.left, free * MIN - played);
           save.free = free;
           store();
