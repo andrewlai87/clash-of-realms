@@ -68,6 +68,7 @@
         <label><input type="checkbox" id="toggle-sound" checked> <span>Sound<small>Swords, spells and dragons</small></span></label>
         <label><input type="checkbox" id="toggle-gfx" checked> <span>Rich graphics<small>Turn off if it feels slow</small></span></label>
       </div>
+      <div class="parents-row"><button class="btn btn-ghost" id="btn-parents">🔒 For parents</button><span id="time-left"></span></div>
       <section class="own-game" id="fallen-panel">
         <h3>The Fallen</h3>
         <div class="captured-label">Ivory Order</div>
@@ -122,6 +123,7 @@
   <script src="js3d/questfx3d.js"></script>
   <script src="js3d/app3d.js"></script>
   <script src="js/quests/quests.js"></script>
+  <script src="js/parents.js"></script>
   <script>
     // Offline support — only registers on secure origins (https / localhost).
     if ("serviceWorker" in navigator &&

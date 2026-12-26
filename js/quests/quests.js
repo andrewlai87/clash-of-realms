@@ -129,6 +129,7 @@ const Quests = (() => {
     try {
       await still(leaving);
       while (!Realm.idle) await still(sleep(120));          // let the player's own game finish its move
+      await still(Parents.open());                           // nothing new starts once play time is up
       Realm.enter(null);
       await fn(still);
     } catch (e) {
@@ -141,6 +142,7 @@ const Quests = (() => {
 
   async function doLeave() {
     run++;
+    resting = false;
     QuestFX.clear();
     $("quest-panel").hidden = true;
     splash(null);
@@ -604,13 +606,16 @@ const Quests = (() => {
 
   // After a puzzle: on with the round, or the same one again as often as he likes. The
   // first try is the one that counts, so there is nothing to lose (or to cheat).
-  let done = null;
+  let done = null, resting = false;      // resting: between puzzles, a good place to stop
   async function onward(label, still) {
     for (;;) {
+      resting = true;
       const again = await still(new Promise(r => {
         buttons([[label, () => r(false)], [done.perfect ? "↻ Play again" : "↻ Try again", () => r(true), true], leaveBtn]);
         waiting = ui.row.firstChild;
       }));
+      resting = false;
+      await still(Parents.open());
       if (!again) return;
       const r = await attempt(done.realm, done.p, still, { ...done.opts, best: done.best });
       done.perfect = r.perfect;
@@ -822,5 +827,5 @@ const Quests = (() => {
   btn.addEventListener("click", () => (current ? openRealm(current) : openMap()));
   window.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
-  return { openMap, openRealm, leave, all, open, close: closeSheet, starsOf, get save() { return save; } };
+  return { openMap, openRealm, leave, all, open, close: closeSheet, starsOf, get resting() { return resting; }, get save() { return save; } };
 })();

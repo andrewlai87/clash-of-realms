@@ -89,6 +89,7 @@ js/battle.js    cinematic capture-battle animations
 js/sound.js     WebAudio sound effects
 js/app.js       UI wiring: board, input, game flow, modals
 js/progress.js the My Progress screen and the record of wins
+js/parents.js  For Parents: passcode, play time and the weekly summary
 js/flatboard.js top-down board with standard chess symbols
 js/quests/      the campaign: realms.js (story and lessons), ideas.js (what each
                 idea says and shows), quest flow, tactic detection, puzzle sets,
