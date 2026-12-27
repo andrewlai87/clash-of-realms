@@ -9,7 +9,7 @@
  * A step is { before, move, after, found, next, last, over }: the game before
  * and after the move, what weighing it found, what weighing the reply found
  * (null at the end of the game), the enemy's move before it as { to, hit } (or
- * null), and how the game ended there, if it did.
+ * null), how the game ended there, if it did, and slip: whether the enemy had just gone wrong.
  */
 const Verdict = (() => {
 
@@ -22,15 +22,20 @@ const Verdict = (() => {
 
   // best first; `sign` is how chess books write it
   const GRADES = {
-    great: { sign: "★", name: "Great move!" },
-    best: { sign: "✓", name: "Best move" },
+    brilliant: { sign: "!!", name: "Brilliant move!" },
+    great: { sign: "!", name: "Great move!" },
+    tricky: { sign: "!?", name: "Tricky move!" },
+    best: { sign: "★", name: "Best move" },
     good: { sign: "✓", name: "Good move" },
     only: { sign: "→", name: "Only move" },
-    okay: { sign: "~", name: "Okay" },
+    okay: { sign: "?!", name: "Inaccuracy" },
+    miss: { sign: "✕", name: "Miss" },
+    missedwin: { sign: "♚", name: "Missed win" },
     mistake: { sign: "?", name: "Mistake" },
     blunder: { sign: "??", name: "Blunder" },
   };
-  const bad = grade => grade === "mistake" || grade === "blunder";
+  const missing = grade => grade === "miss" || grade === "missedwin";
+  const bad = grade => missing(grade) || grade === "mistake" || grade === "blunder";
 
   // The chance of winning (0 to 100) that goes with a score. A pawn matters
   // when things are even, and hardly at all when somebody is a queen ahead.
@@ -71,6 +76,56 @@ const Verdict = (() => {
   // A checkmate he could be expected to see: in three moves at most.
   const MATE_NEAR = MATE + 1000 - 6;
 
+  // Does the move cost him a piece, now or soon?
+  function hurts(step) {
+    if (!step.next || step.over) return false;
+    const soon = ahead(step.after, step.next.pv, victimOf(step.before, step.move));
+    return lost(step) >= 2 || !!soon && T.VALUE[soon.piece[1]] >= 3;
+  }
+
+  // Something big he didn't take. "missedwin": a checkmate in three moves at most, or a stalemate when
+  // he was winning. "miss": he was winning and now it's about even, or the enemy had just slipped and he
+  // let it go. When the move also cost him a piece, or leaves him losing, that's the thing to learn from it.
+  const WINNING = 80, LEVEL = [35, 65], CHANCE = 60;
+  function letGo(step, got, drop, mistake) {
+    const top = chance(step.found.top), now = chance(got);
+    if (step.over && step.over.reason === "stalemate" && top >= WINNING) return "missedwin";
+    if (now < LEVEL[0] || hurts(step)) return null;
+    if (step.found.top >= MATE_NEAR && got < MATE) return "missedwin";
+    return top >= WINNING && now <= LEVEL[1] || step.slip && top >= CHANCE && drop >= mistake ? "miss" : null;
+  }
+
+  // Something he lets them take: { piece, at, by } (by: the move that takes it), if it's worth two
+  // pawns more than what he took, and wasn't there for the taking already. As `bait`, a pawn will do,
+  // and so will something they were after before his move. Whether it was a good idea is for
+  // brilliant() and tricky().
+  function offer({ before, move, after, found, over }, bait) {
+    if (over || found.only || move.promo) return null;
+    const me = before.turn, foe = after.turn, hit = victimOf(before, move);
+    let most = 0, by = null, old = 0;
+    for (const r of after.legalMoves()) {
+      const p = after.board[r.to];
+      if (!p || p[1] === "p" && !bait) continue;
+      const loss = A.exchange(after.board, r.to, foe);
+      if (loss > most) { most = loss; by = r; }
+    }
+    for (let i = 0; i < 64 && !bait; i++) if (before.board[i] && before.board[i][0] === me && before.board[i][1] !== "k") old = Math.max(old, A.exchange(before.board, i, foe));
+    return most - (hit ? T.VALUE[hit[1]] : 0) - old >= (bait ? 1 : 2) ? { piece: after.board[by.to], at: by.to, by } : null;
+  }
+
+  // Did it work? Only Stockfish's longer look is good enough to say so. `other` is the score of the
+  // best he could have done without it: when that was winning easily too, there was no need for it,
+  // unless it forces checkmate.
+  function brilliant(step, result, other) {
+    const { found } = step;
+    return !!(found.sharp && found.hard && result.drop < 2 && chance(result.got) >= 45 && (chance(other) < 90 || result.got >= MATE) && offer(step));
+  }
+
+  // A trap: a good move that leaves something to grab, when every way of grabbing it is a mistake.
+  // `grabs` is what weighing each of those found.
+  const tricky = (result, grabs) => (result.grade === "best" || result.grade === "good") && grabs.length > 0
+    && grabs.every(f => f && f.sharp && chance(f.top) - chance(f.mine) >= CUTS.sharp[1]);
+
   const TRICKS = ["mate", "mate2", "stopmate", "fork", "skewer", "reveal", "pin", "promote"];
 
   function grade(step) {
@@ -82,6 +137,8 @@ const Verdict = (() => {
     const top = same(found.best, move);
     if (top && drop >= 8) return out("good");           // no better move to show him, so nothing to scold
     if (top || loss <= 10) return out(TRICKS.includes(A.explain(before, move).why) ? "great" : "best");
+    const gone = letGo(step, got, drop, mistake);
+    if (gone) return out(gone);
     if (drop >= blunder) return out("blunder");
     // giving a piece away is a mistake even when he was winning by a mile
     if (drop >= mistake || loss >= 280 && got > -600 && lost(step) >= 2) return out("mistake");
@@ -164,11 +221,25 @@ const Verdict = (() => {
     if (over && found.top > 200 && !found.only) return { text: over.reason === "stalemate" ? "Stalemate! Their king can't move but isn't in check, so it's a draw. You were winning." : "That makes it a draw, and you were ahead." };
     if (over) return { text: "And that's a draw." };
     if (is === "only") return { text: "There was no other move to make here." };
+    if (is === "brilliant") {
+      const { piece } = offer(step), first = found.pv && found.pv[0] === E.sqName(move.from) + E.sqName(move.to), soon = first ? ahead(before, found.pv) : null;
+      const then = result.got >= MATE ? "It leads to checkmate, whatever they do." : result.trap >= MATE ? "If they take it, you can force checkmate!" : soon && T.VALUE[soon.piece[1]] >= 3 ? `A few moves later, you win ${their(soon.piece)}.` : "Your advisors checked it twice: even if they take it, you're doing well.";
+      return { text: `You let them take ${your(piece)}, and it works! ${then}` };
+    }
+    if (is === "tricky") {
+      const { piece, soon, mate, fell } = result.trap;
+      return { text: `You left ${your(piece)} as bait! If they take it, ${mate ? "you can force checkmate" : soon ? `you win ${their(soon.piece)}` : "you get the upper hand"}.${fell ? " And they fell for it!" : ""}` };
+    }
     const missed = PRIZES.includes(A.explain(before, found.best).why) ? better(step) : null;
     if (bad(is) || is === "okay") {
       const hit = punishment(step);
-      if (bad(is) && hit) return { text: hit.text, hit, missed };
-      if (found.top >= MATE_NEAR && result.got > 400) return { text: "You're still winning, but there was a checkmate here!", missed };
+      if (is === "missedwin") return { text: `${chance(result.got) >= WINNING ? "You're still winning, but there" : "There"} was a checkmate here! ${missed ? missed.clue.replace("You can win right now! ", "") : ""}`.trim(), missed };
+      if (is === "miss") {
+        const soon = missed ? null : ahead(before, found.pv), start = chance(found.top) >= WINNING && chance(result.got) <= LEVEL[1] ? "You were winning here, but it slipped away." : "The enemy slipped, and you had a big chance here.";
+        if (missed || soon) return { text: `${start} ${missed ? missed.clue : `There was a way to win ${their(soon.piece)} in a few moves.`}`, missed };
+        return { text: `${start} ${hit ? hit.text : "There was a stronger move."}`, hit, missed };
+      }
+      if (bad(is) && hit) return { text: hit.text + (found.top >= MATE_NEAR ? " And there was a checkmate here!" : ""), hit, missed };
       if (missed) return { text: `You had a chance here. ${missed.clue}`, missed };
       const soon = ahead(before, found.pv);
       if (soon) return { text: `There was a way to win ${their(soon.piece)} in a few moves.`, missed };
@@ -186,6 +257,8 @@ const Verdict = (() => {
     const { before, move, after, next, over } = step, hit = victimOf(before, move), me = after.turn;
     const took = hit ? `${cap(the(before.board[move.from]))} took ${your(hit)}.` : move.promo ? "Their pawn turned into something much bigger." : "";
     if (over) return { text: over.reason === "checkmate" ? "Checkmate. Your king had nowhere left to go." : "And that's a draw." };
+    if (result.grade === "missedwin") return { text: `${took} The enemy could have forced checkmate here, and missed it!`.trim() };
+    if (result.grade === "miss") return { text: `${took} The enemy had a big chance here and missed it. You're back in the battle!`.trim() };
     if (bad(result.grade) && next) {
       const { why, clue } = A.explain(after, next.best);
       return { text: `${took ? took + " But the" : "The"} enemy slipped, and this is your chance! ${PRIZES.includes(why) ? clue : "What would you play?"}`, chance: true };
@@ -222,7 +295,7 @@ const Verdict = (() => {
     return s + (g.inCheck() ? (g.legalMoves().length ? "+" : "#") : "");
   }
 
-  return { GRADES, bad, chance, unsure, grade, words, enemyWords, punishment, better, written };
+  return { GRADES, bad, chance, unsure, grade, missing, offer, brilliant, tricky, ahead, words, enemyWords, punishment, better, written };
 })();
 
 if (typeof module !== "undefined") module.exports = Verdict;

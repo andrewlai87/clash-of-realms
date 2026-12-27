@@ -74,13 +74,14 @@ const Judge = (() => {
   const nameOf = m => Engine.sqName(m.from) + Engine.sqName(m.to) + (m.promo || "");
 
   // The best move in a position, and its score for the side to move.
-  async function look(game, hard) {
-    const line = game.history.map(h => nameOf(h.move)).join(" ");
+  // `but`: as if this move weren't allowed.
+  async function look(game, hard, but) {
+    const line = game.history.map(h => nameOf(h.move)).join(" ") + (but ? " but " + nameOf(but) : "");
     if (game.history.length !== (game.fullmove - 1) * 2 + (game.turn === "b" ? 1 : 0)) return null;      // not a whole game: it wouldn't know the position
     const have = known.get(line);
     if (have && (have.hard || !hard)) return have;
     if (!await wake()) return null;
-    const w = worker, out = await say([`position startpos moves ${line}`, hard ? `go nodes ${HARD} movetime 2500` : `go nodes ${NODES} movetime 700`], /^bestmove/, PATIENCE);
+    const w = worker, out = await say([`position startpos moves ${line.split(" but ")[0]}`, (hard ? `go nodes ${HARD} movetime 2500` : `go nodes ${NODES} movetime 700`) + (but ? " searchmoves " + game.legalMoves().map(nameOf).filter(n => n !== nameOf(but)).join(" ") : "")], /^bestmove/, PATIENCE);
     if (!out) {
       if (w === worker) { failures++; rest(); }
       return null;
@@ -104,17 +105,20 @@ const Judge = (() => {
   async function weighNow(game, move, hard) {
     const here = await look(game, hard);
     if (!here) return null;
-    const { best, top, depth, pv } = here, only = game.legalMoves().length === 1;
-    if (!move) return { best, top, mine: top, depth, pv, only, sharp: true };
+    const { best, top, depth, pv } = here, long = here.hard, only = game.legalMoves().length === 1;
+    if (!move) return { best, top, mine: top, depth, pv, only, sharp: true, hard: long };
     const after = Object.assign(new Engine.Game(), game, { board: game.board.slice(), castling: { ...game.castling }, history: game.history.slice() });
     after.make(after.legalMoves().find(m => nameOf(m) === nameOf(move)));
     const st = after.status();
-    if (st.over) return { best, top, mine: st.reason === "checkmate" ? FULL : 0, depth, pv, only, sharp: true };
+    if (st.over) return { best, top, mine: st.reason === "checkmate" ? FULL : 0, depth, pv, only, sharp: true, hard: long };
     const next = await look(after, hard);
-    return next && { best, top, mine: -next.top, depth, pv, only, sharp: true };
+    return next && { best, top, mine: -next.top, depth, pv, only, sharp: true, hard: long && next.hard };
   }
 
   const weigh = (game, move, hard) => (turn = turn.then(() => weighNow(game, move, hard)).catch(() => null));
 
-  return { weigh, rest };
+  // the score of the best move there was apart from this one, after a longer look; null if it can't say
+  const without = (game, move) => (turn = turn.then(() => look(game, true, move)).then(found => found && found.top).catch(() => null));
+
+  return { weigh, without, rest };
 })();

@@ -79,6 +79,7 @@ const Review = (() => {
       before, move: s.moves[i], after: s.positions[i + 1], found: s.found[i], next: s.found[i + 1] || null,
       last: prev ? { to: prev.to, hit: before.history[i - 1].captured } : null,
       over: i === s.moves.length - 1 ? s.over : null,
+      slip: !!s.graded[i - 1] && Verdict.bad(s.graded[i - 1].grade),
     };
   }
 
@@ -101,13 +102,56 @@ const Review = (() => {
     else Judge.rest();
   }
 
+  // Something was left for the enemy to take, and the move is still good: a brilliant sacrifice, or a
+  // trap? Both have to stand up to a longer look. Gives the new result, or nothing.
+  async function rare(s, i, result) {
+    const line = [s.positions[i], s.moves[i]], after = s.positions[i + 1];
+    if (result.drop < 2 && Verdict.offer(stepAt(s, i))) {
+      const found = await ask(...line, true, s), other = found && found.hard && !s.dropped ? await Judge.without(...line) : null;
+      if (s.dropped) return;
+      if (other !== null) {
+        s.found[i] = found;
+        result = Verdict.grade(stepAt(s, i));
+        if (Verdict.brilliant(stepAt(s, i), result, other)) {
+          const taken = copy(after);                       // and if they do take it?
+          taken.make(Verdict.offer(stepAt(s, i)).by);
+          const then = taken.status().over ? null : await ask(taken, undefined, false, s);
+          return Object.assign(result, { grade: "brilliant", trap: then ? then.top : 0 });
+        }
+      }
+    }
+    const bait = Verdict.offer(stepAt(s, i), true), last = s.graded[i - 2];
+    if (!bait || last && last.grade === "tricky" && last.trap.at === bait.at || !["best", "good"].includes(result.grade)) return result;
+    const ways = after.legalMoves().filter(m => m.to === bait.at), grabs = [];
+    for (const hard of [false, true]) {
+      grabs.length = 0;
+      for (const m of ways) {
+        grabs.push(await ask(after, m, hard, s));
+        if (s.dropped) return;
+        if (!Verdict.tricky(result, grabs)) return result;
+      }
+    }
+    const taken = copy(after), next = s.moves[i + 1];
+    taken.make(bait.by);
+    const then = taken.status().over ? null : await ask(taken, undefined, false, s);
+    if (!then || Verdict.chance(then.top) < 55) return result;          // it only saves him from worse
+    const soon = Verdict.ahead(taken, then.pv, bait.piece), val = p => Tactics.VALUE[p[1]];
+    return Object.assign(result, { grade: "tricky", trap: { piece: bait.piece, at: bait.at, mate: then.top >= AI.MATE, soon: soon && val(soon.piece) > val(bait.piece) ? soon : null, fell: !!next && next.to === bait.at } });
+  }
+
   async function settle(s, i) {
     if (Verdict.unsure(stepAt(s, i))) {
       const found = await ask(s.positions[i], s.moves[i], true);
       if (s.dropped) return;
       s.found[i] = found;
     }
-    const result = Verdict.grade(stepAt(s, i));
+    let result = Verdict.grade(stepAt(s, i));
+    const own = s.mode !== "ai" || s.positions[i].turn === s.color;
+    if (own && s.found[i].sharp && !Verdict.bad(result.grade) && result.grade !== "okay") {
+      const special = await rare(s, i, result);
+      if (s.dropped) return;
+      result = special || result;
+    }
     if (result.grade === "okay" && s.opening.known[i + 1]) result.grade = "good";        // an opening people play on purpose
     s.graded[i] = result;
   }
@@ -120,7 +164,7 @@ const Review = (() => {
   const next = k => { do k++; while (k < S.moves.length && !isStop(k)); return Math.min(k, S.moves.length); };
   const prev = k => { do k--; while (k > 0 && !isStop(k)); return Math.max(k, 0); };
   const nearest = k => { for (let d = 0; ; d++) for (const x of [k - d, k + d]) if (x >= 0 && x <= S.moves.length && isStop(x)) return x; };
-  const isKey = i => his(i) && S.graded[i] && (bad(S.graded[i].grade) || S.graded[i].grade === "great");
+  const isKey = i => his(i) && S.graded[i] && (bad(S.graded[i].grade) || ["brilliant", "great", "tricky"].includes(S.graded[i].grade));
 
   // ---------- the panel ----------
 
@@ -243,7 +287,7 @@ const Review = (() => {
   // what the enemy can do about a bad move, in red
   function mark() {
     if (!at || !S.graded[at - 1] || !his(at - 1) || !bad(S.graded[at - 1].grade)) return;
-    const hit = Verdict.punishment(stepAt(S, at - 1));
+    const { hit } = Verdict.words(stepAt(S, at - 1), S.graded[at - 1]);
     if (hit) point({ type: "threat", from: hit.from, to: hit.to, king: hit.king });
   }
   function point(m) { Realm.show({ mark: m }); QuestFX.show(m); }
@@ -293,11 +337,13 @@ const Review = (() => {
   }
 
   // How many of each kind he played. Every move is in one of them, so they add up.
-  const KINDS = [["great", ["great"], "great"], ["best", ["best", "good", "only"], "good"], ["okay", ["okay"], "okay"], ["mistake", ["mistake"], "mistake", "mistakes"], ["blunder", ["blunder"], "blunder", "blunders"]];
+  // The rare ones are only there when there's something to count.
+  const RARE = ["brilliant", "tricky", "miss", "missedwin"];
+  const KINDS = [["brilliant", ["brilliant"], "brilliant"], ["great", ["great"], "great"], ["tricky", ["tricky"], "tricky"], ["best", ["best"], "best"], ["good", ["good", "only"], "good"], ["okay", ["okay"], "inaccuracy", "inaccuracies"], ["miss", ["miss"], "miss", "misses"], ["missedwin", ["missedwin"], "missed win", "missed wins"], ["mistake", ["mistake"], "mistake", "mistakes"], ["blunder", ["blunder"], "blunder", "blunders"]];
   function tally(mine, who = "") {
     return `<span class="rv-tally">${who && `<em>${who}</em>`}${KINDS.map(([tone, grades, one, many = one]) => {
       const n = mine.filter(g => grades.includes(g.grade)).length;
-      return who && !n ? "" : `<b class="rv-badge ${tone}${n ? "" : " none"}"><i>${GRADES[tone].sign}</i>${n} ${n === 1 ? one : many}</b>`;
+      return !n && (who || RARE.includes(tone)) ? "" : `<b class="rv-badge ${tone}${n ? "" : " none"}"><i>${GRADES[tone].sign}</i>${n} ${n === 1 ? one : many}</b>`;
     }).join("")}</span>`;
   }
 
@@ -316,11 +362,6 @@ const Review = (() => {
   // the one thing worth working on, if something came up more than once
   function tip() {
     const seen = {};
-    S.graded.forEach((g, i) => {
-      if (!his(i) || !bad(g.grade)) return;
-      const s = stepAt(S, i), hit = Verdict.punishment(s), why = hit ? hit.kind : "missed " + Verdict.better(s).why;
-      seen[why] = (seen[why] || 0) + 1;
-    });
     const TIPS = {
       hang: "Before you move, ask: <b>what can they take?</b>",
       mate: "Keep an eye on <b>your king</b> before you attack.",
@@ -329,7 +370,13 @@ const Review = (() => {
       "missed bigger": "Look for <b>good trades</b>, where you win the bigger piece.",
       "missed fork": "You had chances for <b>forks</b>. The Twin Flames quest can help.",
       "missed mate": "Look at <b>every check</b>. One of them might be checkmate!",
+      win: "When you have a big chance, <b>slow down</b> and look for the strongest move.",
     };
+    S.graded.forEach((g, i) => {
+      if (!his(i) || !bad(g.grade)) return;
+      const s = stepAt(S, i), hit = Verdict.missing(g.grade) ? null : Verdict.punishment(s), missed = "missed " + Verdict.better(s).why, why = hit ? hit.kind : g.grade === "missedwin" ? "missed mate" : g.grade === "miss" && !TIPS[missed] ? "win" : missed;
+      seen[why] = (seen[why] || 0) + 1;
+    });
     const top = Object.keys(seen).filter(k => TIPS[k] && seen[k] > 1).sort((a, b) => seen[b] - seen[a])[0];
     return top ? TIPS[top] : "Let's see what happened.";
   }
@@ -425,7 +472,7 @@ const Review = (() => {
     const box = Quests.open(solo ? "rv-sheet solo" : "rv-sheet", `<button class="q-close" aria-label="Close">✕</button><h2>${solo ? "All My Moves" : "All Moves"}</h2>
       <p>Tap a move to see it on the board.</p>
       ${solo ? "" : `<div class="rv-heads"><em></em><b>White</b><b>Black</b></div>`}<ol class="rv-moves">${rows.join("")}</ol>
-      <p class="rv-key">${["great", "best", "okay", "mistake", "blunder"].map(g => `<span><i class="${g}">${GRADES[g].sign}</i> ${{ great: "Great", best: "Good", okay: "Okay", mistake: "Mistake", blunder: "Blunder" }[g]}</span>`).join("")}</p>`);
+      <p class="rv-key">${Object.keys(GRADES).map(g => `<span><i class="${g}">${GRADES[g].sign}</i> ${GRADES[g].name.replace(/( move)?!?$/, m => (g === "only" ? m : ""))}${g === "okay" ? " (a small slip)" : ""}</span>`).join("")}</p>`);
     box.querySelector(".q-close").addEventListener("click", Quests.close);
     for (const b of box.querySelectorAll("[data-i]")) b.addEventListener("click", () => { Quests.close(); go(+b.dataset.i + 1); });
     const now = box.querySelector(".now");

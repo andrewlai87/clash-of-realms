@@ -47,7 +47,9 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   children do: they leave a piece where it can be taken, or miss a threat. Or play a friend in local 2-player.
 - **Game Review** — after a game, step back through your own moves (the enemy's
   answers are played in between). Each is graded, with the reason in plain words, and where he slipped he can see the
-  better move or look for it himself. Good moves can be compared with the best one. The last ten games can be reviewed from
+  better move or look for it himself. Good moves can be compared with the best one.
+  A sound sacrifice is Brilliant, a trap is Tricky, a checkmate not seen is a Missed win,
+  and any other big chance let go is a Miss. The last ten games can be reviewed from
   My Progress. The grades come from Stockfish, running on the device itself; the
   words come from the game's own rules, checked against the board. Well-known
   openings are named.

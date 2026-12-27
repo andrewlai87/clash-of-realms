@@ -791,14 +791,21 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .rv-now { position: absolute; z-index: 3; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 6px rgba(0, 0, 0, 0.9); pointer-events: none; }
 .rv-wait { color: #cfc3e4; font-style: italic; }
 
-.great { --tone: #ffd050; }
-.best, .good, .only { --tone: #86d98f; }
-.okay { --tone: #9cc3f0; }
+.brilliant { --tone: #4fdcd2; }
+.great { --tone: #2f62e0; --tone-word: #8fb4ff; --tone-sign: #fff; }      /* the blue is too dark for words on the panel */
+.tricky { --tone: #f3efe6; }
+.best { --tone: #52cf6b; }
+.good { --tone: #b9e2b6; }
+.only { --tone: #b9b4c6; }
+.miss { --tone: #f09ad8; }
+.missedwin { --tone: #b983ff; }
+.okay { --tone: #ffd84d; }
 .mistake { --tone: #ffa45c; }
 .blunder { --tone: #ff6f66; }
-.rv-badge, #quest-panel .q-say .rv-badge { display: inline-flex; align-items: center; gap: 7px; margin-right: 5px; white-space: nowrap; color: var(--tone); }
-.rv-badge i, .rv-moves i, .rv-key i { display: inline-grid; place-items: center; min-width: 25px; height: 25px; padding: 0 4px; border-radius: 13px; background: var(--tone); color: #1c1428; font-style: normal; font-size: 15px; font-weight: bold; line-height: 1; }
+.rv-badge, #quest-panel .q-say .rv-badge { display: inline-flex; align-items: center; gap: 7px; margin-right: 5px; white-space: nowrap; color: var(--tone-word, var(--tone)); }
+.rv-badge i, .rv-moves i, .rv-key i { display: inline-grid; place-items: center; min-width: 25px; height: 25px; padding: 0 4px; border-radius: 13px; background: var(--tone); color: var(--tone-sign, #1c1428); font-style: normal; font-size: 15px; font-weight: bold; line-height: 1; }
 
+.rv-badge.missedwin i, .rv-moves i.missedwin, .rv-key i.missedwin { font-size: 25px; padding: 0; overflow: hidden; }      /* the king is drawn small */
 .rv-tally { display: flex; flex-wrap: wrap; gap: 4px 11px; margin: 4px 0; font-size: 16px; }
 .rv-tally em { font-style: normal; width: 44px; }
 #quest-panel .q-say .rv-tally .rv-badge { gap: 5px; margin: 0; }
@@ -814,7 +821,7 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .rv-moves button { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 3px 9px 3px 5px; border-radius: 9px; border: 1px solid #4a3d63; background: rgba(255, 250, 235, 0.05); color: var(--parchment); font-family: inherit; font-size: 17px; text-align: left; cursor: pointer; }
 .rv-moves button.now { border: 2px solid #ffe2a0; background: rgba(216, 171, 74, 0.18); }
 .rv-moves button span { flex: 1; }
-.rv-moves button small { font-size: 15px; color: var(--tone); }
+.rv-moves button small { font-size: 15px; color: var(--tone-word, var(--tone)); }
 .solo .rv-moves li { grid-template-columns: 34px 1fr; }
 .modal.rv-sheet.solo { max-width: min(94vw, 460px); }
 .rv-moves img { width: 36px; height: 36px; border-radius: 50%; }
