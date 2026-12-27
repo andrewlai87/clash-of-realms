@@ -16,7 +16,7 @@ const Progress = (() => {
   const nameOf = id => LEVELS.find(l => l[0] === id)[2];
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
-  const KEY = "cor-record-v1", KEPT = 40;
+  const KEY = "cor-record-v1", KEPT = 40, SHOWN = 10;
   const W = 0, L = 1, D = 2, OWN = 3;                 // OWN: wins without a hint or an undo
   const save = { ai: {}, friend: [0, 0, 0], last: [] };
   try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
@@ -39,6 +39,7 @@ const Progress = (() => {
     tally(b, 1);
     save.last.push(b);
     if (save.last.length > KEPT) save.last.shift();
+    for (const old of save.last.slice(0, -SHOWN)) delete old.line;          // the moves, for looking back at it
     store();
     if (navigator.storage && navigator.storage.persist && !/Firefox/.test(navigator.userAgent)) navigator.storage.persist().catch(() => {});
     if (b.mode === "2p") return "";
@@ -78,11 +79,14 @@ const Progress = (() => {
         <span>${any ? `<b>${plural(w, "win")}</b>${plural(l, "loss", "losses")}${d ? `, ${plural(d, "draw")}` : ""}` : "Not yet"}</span>
         <em>${own ? `${own} with no hints` : ""}</em></li>`;
     }).join("");
-    const last = save.last.filter(b => b.mode !== "2p").slice(-10);
+    const last = save.last.filter(b => b.mode !== "2p").slice(-SHOWN);
     const word = ["Won", "Lost", "Drew"], [iv, ob, dr] = save.friend;
     return `<p class="pg-say">${advice()}</p>
       <ul class="pg-levels">${rows}</ul>
-      ${last.length ? `<div class="pg-line"><span>Your last ${last.length === 1 ? "battle" : `${last.length} battles`}</span><span class="pg-last">${last.map(b => `<i class="e${b.end}" title="${word[b.end]} against the ${nameOf(b.level)}">${word[b.end][0]}</i>`).join("")}</span></div>` : ""}
+      ${last.length ? `<div class="pg-line"><span>Your last ${last.length === 1 ? "battle" : `${last.length} battles`}</span><span class="pg-last">${last.map(b => {
+        const about = `${word[b.end]} against the ${nameOf(b.level)}`;
+        return b.line ? `<button class="e${b.end}" data-review="${save.last.indexOf(b)}" aria-label="${about}. Review it.">${word[b.end][0]}</button>` : `<i class="e${b.end}" title="${about}">${word[b.end][0]}</i>`;
+      }).join("")}</span></div>${last.some(b => b.line) ? `<p class="pg-tip">Tap a battle with a gold ring to review it.</p>` : ""}` : ""}
       ${iv + ob + dr ? `<div class="pg-line"><span>Battles with a friend</span><span>Ivory Order won ${iv}, Obsidian Legion won ${ob}${dr ? `, ${plural(dr, "draw")}` : ""}</span></div>` : ""}`;
   }
 
@@ -119,6 +123,11 @@ const Progress = (() => {
       <p class="pg-note">Saved on this device only.</p>`);
     box.querySelector(".q-close").addEventListener("click", Quests.close);
     for (const b of box.querySelectorAll("[data-tab]")) b.addEventListener("click", () => show(b.dataset.tab));
+    for (const b of box.querySelectorAll("[data-review]")) b.addEventListener("click", () => {
+      const { line, mode, color } = save.last[+b.dataset.review];
+      Quests.close();
+      Review.open({ line, mode, color }, () => show("battles"));
+    });
     for (const b of box.querySelectorAll("[data-id]")) b.addEventListener("click", () => Quests.openRealm(REALMS.find(r => r.id === b.dataset.id)));
   }
   document.getElementById("btn-progress").addEventListener("click", () => show());

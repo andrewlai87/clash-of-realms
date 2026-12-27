@@ -1,0 +1,120 @@
+"use strict";
+
+/*
+ * judge.js — asks Stockfish how good a move was, for the Game Review. The
+ * engine (assets/stockfish) runs in a worker of its own and is only awake
+ * while there is something to judge. The levels he plays against don't use it.
+ *
+ * Answers have the same shape as AI.weigh, plus sharp: true and pv, how it
+ * expects the game to go on. If the engine
+ * can't be used here, the answer is null, and AI.weigh does the job instead.
+ */
+const Judge = (() => {
+
+  const ENGINE = "assets/stockfish/stockfish-19-lite-single.js";
+  const NODES = 100000, HARD = 500000;             // positions to look at: about a tenth of a second on a computer, and a second look
+  const PATIENCE = 15000;                          // silent for this long: it has died
+  const DOWNLOAD = 15000, START = 10000;            // the first time it has to be fetched; after that it starts at once, or never
+  const FULL = AI.MATE + 1000;
+
+  let worker = null, awake = null, hear = null, failures = 0, laps = 0;      // laps: how often it has been put to rest
+  let turn = Promise.resolve();                    // one question at a time
+  const known = new Map();                         // the game so far -> what was found, so no position is searched twice
+
+  // Say something, and collect what comes back up to the line that matches. Null if it stays silent.
+  function say(lines, until, patience) {
+    const w = worker;
+    return new Promise(resolve => {
+      const got = [], end = v => { clearTimeout(timer); if (hear === listen) hear = null; resolve(v); };
+      const timer = setTimeout(() => end(null), patience);
+      const listen = hear = l => {
+        if (l === null) return end(null);             // told to rest: whoever is next mustn't wait for this
+        if (w !== worker) return;
+        got.push(l);
+        if (until.test(l)) end(got);
+      };
+      for (const l of lines) w.postMessage(l);
+    });
+  }
+
+  function wake() {
+    return awake = awake || (async () => {
+      if (failures > 1 || typeof Worker === "undefined" || typeof WebAssembly === "undefined") return false;
+      let w = null;
+      const lap = laps;
+      try {
+        // fetched here first, so a slow connection can be told from an engine that won't start
+        const there = await Promise.race([
+          Promise.all([ENGINE, ENGINE.replace(/js$/, "wasm")].map(u => fetch(u).then(r => r.arrayBuffer().then(() => r.ok)))),
+          new Promise(done => setTimeout(() => done([false]), DOWNLOAD)),
+        ]);
+        if (lap !== laps) return false;                // told to rest meanwhile
+        if (!there.every(Boolean)) throw new Error("not here");
+        w = worker = new Worker(ENGINE);
+        w.onmessage = e => { if (hear && w === worker) hear(String(e.data)); };
+        w.onerror = e => { if (e.preventDefault) e.preventDefault(); if (hear && w === worker) hear(null); };
+        if (await say(["uci"], /^uciok/, START) && await say(["isready"], /^readyok/, START)) return true;
+      } catch (e) { /* no connection, or a browser that won't run it */ }
+      if (lap === laps) { failures += w ? 2 : 1; rest(); }       // (otherwise it was told to rest)
+      return false;
+    })();
+  }
+
+  // let go of the engine and the memory it uses; it wakes again when asked something
+  function rest() {
+    laps++;
+    if (worker) worker.terminate();
+    worker = awake = null;
+    const h = hear;
+    hear = null;
+    if (h) h(null);
+    known.clear();
+  }
+
+  const nameOf = m => Engine.sqName(m.from) + Engine.sqName(m.to) + (m.promo || "");
+
+  // The best move in a position, and its score for the side to move.
+  async function look(game, hard) {
+    const line = game.history.map(h => nameOf(h.move)).join(" ");
+    if (game.history.length !== (game.fullmove - 1) * 2 + (game.turn === "b" ? 1 : 0)) return null;      // not a whole game: it wouldn't know the position
+    const have = known.get(line);
+    if (have && (have.hard || !hard)) return have;
+    if (!await wake()) return null;
+    const w = worker, out = await say([`position startpos moves ${line}`, hard ? `go nodes ${HARD} movetime 2500` : `go nodes ${NODES} movetime 700`], /^bestmove/, PATIENCE);
+    if (!out) {
+      if (w === worker) { failures++; rest(); }
+      return null;
+    }
+    const word = out[out.length - 1].split(" ")[1], best = game.legalMoves().find(m => nameOf(m) === word);
+    let top = null, depth = 0, pv = [];
+    for (const l of out) {
+      const m = l.match(/ depth (\d+) .*score (cp|mate) (-?\d+)\b(?! (?:upper|lower)bound)/);
+      if (!m) continue;
+      depth = +m[1];
+      pv = (l.split(" pv ")[1] || "").split(" ");
+      top = m[2] === "cp" ? +m[3] : +m[3] > 0 ? FULL - 2 * m[3] : -FULL - 2 * m[3];
+    }
+    if (!best || top === null) return null;
+    const found = { best, top, depth, pv, hard: !!hard };
+    known.set(line, found);
+    return found;
+  }
+
+  // How good was this move, next to the best there was? Without a move, only the best.
+  async function weighNow(game, move, hard) {
+    const here = await look(game, hard);
+    if (!here) return null;
+    const { best, top, depth, pv } = here, only = game.legalMoves().length === 1;
+    if (!move) return { best, top, mine: top, depth, pv, only, sharp: true };
+    const after = Object.assign(new Engine.Game(), game, { board: game.board.slice(), castling: { ...game.castling }, history: game.history.slice() });
+    after.make(after.legalMoves().find(m => nameOf(m) === nameOf(move)));
+    const st = after.status();
+    if (st.over) return { best, top, mine: st.reason === "checkmate" ? FULL : 0, depth, pv, only, sharp: true };
+    const next = await look(after, hard);
+    return next && { best, top, mine: -next.top, depth, pv, only, sharp: true };
+  }
+
+  const weigh = (game, move, hard) => (turn = turn.then(() => weighNow(game, move, hard)).catch(() => null));
+
+  return { weigh, rest };
+})();

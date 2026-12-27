@@ -209,5 +209,5 @@ const FlatBoard = (() => {
     });
   }
 
-  return { init, render, slide, setSide, flip, setOn, glyph, get on() { return on; } };
+  return { init, render, slide, setSide, flip, setOn, glyph, get side() { return side; }, get on() { return on; } };
 })();

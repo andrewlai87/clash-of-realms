@@ -1,0 +1,228 @@
+"use strict";
+
+/*
+ * verdict.js — was that a good move? Takes a move from a finished game, with
+ * what Stockfish (or AI.weigh) found, and returns a grade and a few words about it. Every
+ * reason is checked on the board first; when there's none to be sure of, it
+ * only says there was something better. Pure logic, no drawing.
+ *
+ * A step is { before, move, after, found, next, last, over }: the game before
+ * and after the move, what weighing it found, what weighing the reply found
+ * (null at the end of the game), the enemy's move before it as { to, hit } (or
+ * null), and how the game ended there, if it did.
+ */
+const Verdict = (() => {
+
+  const inNode = typeof module !== "undefined";
+  const E = inNode ? require("./engine.js") : Engine;
+  const T = inNode ? require("./quests/tactics.js") : Tactics;
+  const A = inNode ? require("./advice.js") : Advice;
+  const MATE = (inNode ? require("./ai.js") : AI).MATE;
+  const NAMES = inNode ? null : Pieces.NAMES;
+
+  // best first; `sign` is how chess books write it
+  const GRADES = {
+    great: { sign: "★", name: "Great move!" },
+    best: { sign: "✓", name: "Best move" },
+    good: { sign: "✓", name: "Good move" },
+    only: { sign: "→", name: "Only move" },
+    okay: { sign: "~", name: "Okay" },
+    mistake: { sign: "?", name: "Mistake" },
+    blunder: { sign: "??", name: "Blunder" },
+  };
+  const bad = grade => grade === "mistake" || grade === "blunder";
+
+  // The chance of winning (0 to 100) that goes with a score. A pawn matters
+  // when things are even, and hardly at all when somebody is a queen ahead.
+  const chance = s => 100 / (1 + Math.exp(-0.00368 * Math.max(-1500, Math.min(1500, s))));
+
+  const same = (a, b) => a.from === b.from && a.to === b.to && a.promo === b.promo;
+  const nameOf = p => (NAMES ? NAMES[p] : p);
+  const the = p => (p === "bq" ? "" : "the ") + nameOf(p);        // Nyx is her name
+  const your = p => (p === "bq" ? "" : "your ") + nameOf(p);
+  const their = p => (p === "bq" ? "" : "their ") + nameOf(p);
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+  const copy = g => Object.assign(new E.Game(), { board: g.board.slice(), turn: g.turn, castling: { ...g.castling }, ep: g.ep, halfmove: g.halfmove, fullmove: g.fullmove, history: [] });
+  const victimOf = (g, m) => (m.flags === "ep" ? E.other(g.turn) + "p" : g.board[m.to]);
+
+  // ---------- the grade ----------
+
+  // What the move was really worth. The enemy's answer was weighed a move deeper, so if
+  // that looks worse for him than the move itself did, meet it half way.
+  function worth({ found, next, over }) {
+    if (over) return over.reason === "checkmate" ? MATE + 1000 : 0;
+    return next ? Math.min(found.mine, (found.mine - next.top) / 2) : found.mine;
+  }
+
+  // Pieces given away: what the enemy's answer wins, less what this move took (in pawns).
+  function lost({ before, move, after, next }) {
+    if (!next || !victimOf(after, next.best)) return 0;
+    const hit = victimOf(before, move);
+    return A.exchange(after.board, next.best.to, after.turn) - (hit ? T.VALUE[hit[1]] : 0);
+  }
+
+  // Weighed again, one move later, the best move doesn't look so good after all: worth a longer look.
+  const unsure = step => !step.found.only && same(step.found.best, step.move) && chance(step.found.top) - chance(worth(step)) >= 8;
+
+  // How much of his chance of winning a move may cost before it is okay, a mistake, a blunder.
+  // Stockfish's were set by comparing 1,600 moves from real games with how Lichess had marked
+  // them; the game's own engine isn't as sure of itself, and works with the older ones.
+  const CUTS = { sharp: [8, 14, 22], own: [8, 12, 22] };
+  // A checkmate he could be expected to see: in three moves at most.
+  const MATE_NEAR = MATE + 1000 - 6;
+
+  const TRICKS = ["mate", "mate2", "stopmate", "fork", "skewer", "reveal", "pin", "promote"];
+
+  function grade(step) {
+    const { before, move, found } = step, got = worth(step), [okay, mistake, blunder] = found.sharp ? CUTS.sharp : CUTS.own;
+    const drop = chance(found.top) - chance(got), loss = found.top - got;
+    const out = g => ({ grade: g, drop, got });
+    if (step.over && step.over.reason === "checkmate") return out("great");
+    if (found.only) return out("only");
+    const top = same(found.best, move);
+    if (top && drop >= 8) return out("good");           // no better move to show him, so nothing to scold
+    if (top || loss <= 10) return out(TRICKS.includes(A.explain(before, move).why) ? "great" : "best");
+    if (drop >= blunder) return out("blunder");
+    // giving a piece away is a mistake even when he was winning by a mile
+    if (drop >= mistake || loss >= 280 && got > -600 && lost(step) >= 2) return out("mistake");
+    if (drop >= okay || found.top >= MATE_NEAR && got < MATE) return out("okay");
+    return out("good");
+  }
+
+  // ---------- how the game would have gone on ----------
+
+  // Follows the moves Stockfish expects (up to eight), and says what the side to move ends up
+  // winning by them, once things have settled: { piece, clean }, the biggest piece it takes for
+  // nothing or for less. `first` is a piece the other side has just taken. Null if nothing is sure.
+  function ahead(game, pv, first) {
+    if (!pv) return null;
+    const g = copy(game), me = game.turn, won = [], lost = first ? [first] : [], moves = pv.slice(0, 9);
+    let settled = null;
+    for (let i = 0; i < moves.length; i++) {
+      const m = g.legalMoves().filter(v => E.sqName(v.from) + E.sqName(v.to) + (v.promo || "") === moves[i])[0];
+      if (!m || m.promo) break;
+      const hit = victimOf(g, m);
+      if (!hit && i) settled = [won.slice(), lost.slice()];             // a quiet move: the taking is over for now
+      if (hit) (g.turn === me ? won : lost).push(hit);
+      g.make(m);
+    }
+    if (!settled) return null;
+    const val = p => T.VALUE[p[1]], sum = l => l.reduce((a, p) => a + val(p), 0), [mine, theirs] = settled, net = sum(mine) - sum(theirs);
+    for (const p of theirs) {                                           // a piece for its equal is no prize
+      const i = mine.findIndex(q => val(q) === val(p));
+      if (i >= 0) { mine.splice(i, 1); theirs[theirs.indexOf(p)] = null; }
+    }
+    const rest = theirs.filter(Boolean), piece = mine.sort((a, b) => val(b) - val(a))[0];
+    return piece && (net >= 2 || net === 1 && val(piece) === 1) ? { piece, clean: !rest.length } : null;
+  }
+
+  // ---------- the words, said to whoever made the move ----------
+
+  // What the enemy can do about it: { text, from, to, kind }, or null when nothing is certain.
+  function punishment({ before, move, after, next, over }) {
+    if (over || !next) return null;
+    const m = next.best, B = after.board, me = before.turn, foe = after.turn, why = A.explain(after, m).why;
+    const by = their(B[m.from]), at = E.sqName(m.to), hit = victimOf(after, m);
+    const point = (kind, text, king) => ({ kind, text, from: m.from, to: m.to, king });
+    if (why === "mate") return point("mate", `Now ${by} can checkmate you on ${at}.`, after.kingSq(me));
+    if (why === "mate2") return point("mate", "Now they can force checkmate in two moves.", after.kingSq(me));
+    if (hit && m.flags !== "ep" && (["free", "bigger", "count"].includes(why) || why === "escape" && A.exchange(B, m.to, foe) > 0)) {
+      const mine = your(hit), old = m.to === move.to ? move.from : m.to;
+      if (m.to === move.to) return point("hang", `On ${at}, ${mine} can be taken by ${by}.`);
+      return point("hang", A.exchange(before.board, old, foe) > 0 ? `${cap(mine)} on ${at} was in danger, and it still is. ${cap(by)} can take it.` : `Now ${by} can take ${mine} on ${at}.`);
+    }
+    if (why === "promote") return point("promote", "Now their pawn can reach the end and turn into a queen.");
+    const g = copy(after);
+    g.make(m);
+    if (why === "fork") {
+      const [x, y] = T.forkTargets(g.board, m.to);
+      return point("fork", `Now ${by} can go to ${at} and attack ${your(g.board[x])} and ${your(g.board[y])} at the same time. That's a fork!`);
+    }
+    if (why === "skewer") return point("skewer", `Now ${by} can go to ${at} and attack two of your pieces in a line. That's a skewer!`);
+    if (why === "reveal") return point("reveal", `Now ${by} can step aside and uncover an attack. That's a discovered attack!`);
+    if (next.top > MATE) return point("mate", "Now they can force checkmate, a few moves from here.", after.kingSq(me));
+    const soon = ahead(after, next.pv, victimOf(before, move));
+    if (soon) return point("later", `${cap(by)} can ${hit ? "take" : "go"} ${hit ? "on" : "to"} ${at}, and soon you'd lose ${your(soon.piece)}${soon.clean ? "" : " and get less back"}.`);
+    return null;
+  }
+
+  // the best move there was, as { move, order, reason, clue, why }
+  function better({ before, found }) {
+    const it = A.explain(before, found.best);
+    const soon = it.why === "quiet" || it.why === "develop" ? ahead(before, found.pv) : null;
+    if (soon) it.reason = `A few moves later, it wins ${their(soon.piece)}.`;
+    else if (it.why === "quiet") it.reason = "There's no quick trick here. It just leaves your army better placed.";
+    return Object.assign(it, { move: found.best, order: A.order(before, found.best) });
+  }
+
+  const QUIET = ["It's a quiet, steady move. Not every move has to attack.", "Nothing flashy, and that's fine. It keeps your army safe.", "A calm move. You didn't give anything away."];
+  const PRIZES = ["mate", "mate2", "free", "bigger", "count", "promote", "fork", "skewer", "reveal", "pin"];
+
+  function words(step, result = grade(step)) {
+    const { before, move, after, found, over } = step, is = result.grade;
+    if (over && over.reason === "checkmate") return { text: "Checkmate! That wins the battle." };
+    if (over && found.top > 200 && !found.only) return { text: over.reason === "stalemate" ? "Stalemate! Their king can't move but isn't in check, so it's a draw. You were winning." : "That makes it a draw, and you were ahead." };
+    if (over) return { text: "And that's a draw." };
+    if (is === "only") return { text: "There was no other move to make here." };
+    const missed = PRIZES.includes(A.explain(before, found.best).why) ? better(step) : null;
+    if (bad(is) || is === "okay") {
+      const hit = punishment(step);
+      if (bad(is) && hit) return { text: hit.text, hit, missed };
+      if (found.top >= MATE_NEAR && result.got > 400) return { text: "You're still winning, but there was a checkmate here!", missed };
+      if (missed) return { text: `You had a chance here. ${missed.clue}`, missed };
+      const soon = ahead(before, found.pv);
+      if (soon) return { text: `There was a way to win ${their(soon.piece)} in a few moves.`, missed };
+      return { text: is === "okay" ? "Not bad, but there was something a little stronger." : "There was a stronger move here.", missed };
+    }
+    const { why, reason } = A.explain(before, move), { last } = step;
+    if (last && last.hit && last.to === move.to && why !== "mate2") return { text: `They took ${your(last.hit)}, and you took back.` };
+    if (why === "risky") return { text: "It looks risky, but it holds up. Well judged!" };
+    if (why === "trade") return { text: `You took ${the(victimOf(before, move))}. ${reason}` };
+    return { text: why === "quiet" ? QUIET[before.fullmove % QUIET.length] : reason };
+  }
+
+  // The other army's move, told to him.
+  function enemyWords(step, result = grade(step)) {
+    const { before, move, after, next, over } = step, hit = victimOf(before, move), me = after.turn;
+    const took = hit ? `${cap(the(before.board[move.from]))} took ${your(hit)}.` : move.promo ? "Their pawn turned into something much bigger." : "";
+    if (over) return { text: over.reason === "checkmate" ? "Checkmate. Your king had nowhere left to go." : "And that's a draw." };
+    if (bad(result.grade) && next) {
+      const { why, clue } = A.explain(after, next.best);
+      return { text: `${took ? took + " But the" : "The"} enemy slipped, and this is your chance! ${PRIZES.includes(why) ? clue : "What would you play?"}`, chance: true };
+    }
+    if (after.inCheck()) return { text: `${took} Check! Your king has to be saved first.`.trim() };
+    let worst = null;
+    for (let i = 0; i < 64; i++) {
+      const p = after.board[i];
+      if (!p || p[0] !== me || p[1] === "k") continue;
+      const loss = A.exchange(after.board, i, before.turn);
+      if (loss > (worst ? worst.loss : 0)) worst = { loss, p, i };
+    }
+    if (worst) return { text: `${took} Watch out: ${your(worst.p)} on ${E.sqName(worst.i)} is in danger.`.trim() };
+    return { text: took || (before.fullmove % 2 ? "A steady move. They can't win any of your pieces right now." : "A quiet move. All of your pieces are safe for now.") };
+  }
+
+  // ---------- writing a move down, the way chess books do ----------
+
+  function written(game, move) {
+    const g = copy(game), p = g.board[move.from], t = p[1], to = E.sqName(move.to);
+    let s;
+    if (move.flags === "castleK") s = "O-O";
+    else if (move.flags === "castleQ") s = "O-O-O";
+    else {
+      const x = victimOf(g, move) ? "x" : "", from = E.sqName(move.from);
+      if (t === "p") s = (x ? from[0] + x : "") + to + (move.promo ? "=" + move.promo.toUpperCase() : "");
+      else {
+        const twins = g.legalMoves().filter(m => m.to === move.to && m.from !== move.from && g.board[m.from] === p).map(m => E.sqName(m.from));
+        const which = !twins.length ? "" : twins.every(q => q[0] !== from[0]) ? from[0] : twins.every(q => q[1] !== from[1]) ? from[1] : from;
+        s = t.toUpperCase() + which + x + to;
+      }
+    }
+    g.make(move);
+    return s + (g.inCheck() ? (g.legalMoves().length ? "+" : "#") : "");
+  }
+
+  return { GRADES, bad, chance, unsure, grade, words, enemyWords, punishment, better, written };
+})();
+
+if (typeof module !== "undefined") module.exports = Verdict;

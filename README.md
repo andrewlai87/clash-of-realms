@@ -45,6 +45,12 @@ Running locally — it's pure HTML/CSS/JavaScript, no build step:
   climb, from about 450 (Squire) through 900 (Knight, "Medium") to 1900 or more
   (Archmage). Those are rough estimates. The lower levels slip up the way
   children do: they leave a piece where it can be taken, or miss a threat. Or play a friend in local 2-player.
+- **Game Review** — after a game, step back through your own moves (the enemy's
+  answers are played in between). Each is graded, with the reason in plain words, and where he slipped he can see the
+  better move or look for it himself. Good moves can be compared with the best one. The last ten games can be reviewed from
+  My Progress. The grades come from Stockfish, running on the device itself; the
+  words come from the game's own rules, checked against the board. Well-known
+  openings are named.
 - **Quests** — a campaign that teaches chess ideas, one realm each, in three
   lands. *Attack*: forks, pins, back-rank mates, skewers, discovered attacks
   and sacrifices. *Defense*: spotting the enemy's threat. *Endgame*: pawn endings, and checkmating a lone king against
@@ -90,11 +96,15 @@ js/sound.js     WebAudio sound effects
 js/app.js       UI wiring: board, input, game flow, modals
 js/progress.js the My Progress screen and the record of wins
 js/parents.js  For Parents: passcode, play time and the weekly summary
+js/review.js   the Game Review; verdict.js grades a move and finds the words,
+                judge.js asks Stockfish, openings.js knows the openings' names
 js/flatboard.js top-down board with standard chess symbols
 js/quests/      the campaign: realms.js (story and lessons), ideas.js (what each
                 idea says and shows), quest flow, tactic detection, puzzle sets,
                 mating.js (exact solver for lone-king endgames)
 js3d/           the 3D game (app3d.js runs it; questfx3d.js draws the quest magic)
+assets/stockfish/ the Stockfish engine, unchanged, with its license
+tools/openings/ rebuilds the list of openings
 tools/puzzles/  rebuilds the puzzle sets from the Lichess database
 tools/portraits/ takes the small pictures of the pieces used in menus and quests
 tools/scenery/  blends the photographs behind the board into one landscape
@@ -115,6 +125,14 @@ node -e "const E = require('./js/engine.js'); console.log(E.perft(new E.Game(), 
 - More elaborate per-matchup battle choreography
 
 ## Credits
+
+The Game Review uses [Stockfish](https://stockfishchess.org), by the Stockfish
+developers, in the browser version by Nathan Rugg and Chess.com
+([Stockfish.js 19.0.2](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2),
+source code there). It is free software under the GNU General Public License v3;
+the license is in [assets/stockfish](assets/stockfish/Copying.txt).
+
+Opening names — [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0)
 
 Puzzles — the [Lichess puzzle database](https://database.lichess.org/#puzzles) (CC0)
 

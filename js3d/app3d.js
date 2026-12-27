@@ -71,7 +71,7 @@
   // The battlefield fills the screen and the buttons float on top. This works
   // out how much is left between them, so no piece hides behind a button.
   function layout() {
-    const w = window.innerWidth, h = window.innerHeight, tall = h > w;
+    const { clientWidth: w, clientHeight: h } = document.getElementById("board3d-wrap"), tall = h > w;      // (innerWidth shrinks when an iPad zooms the page)
     const box = id => document.getElementById(id).getBoundingClientRect();
     const menu = box("btn-menu"), strip = box("quest-panel"), edge = menu.top;
     const beside = FlatBoard.on && !tall;                   // the words sit left of the flat board
@@ -89,6 +89,35 @@
     css.setProperty("--flat-top", free.top + (room - size) / 2 + "px");
   }
   window.addEventListener("resize", layout);
+
+  // An iPad can zoom the whole page when a pinch begins on a button, and then most of the
+  // board is off the screen. Two fingers are only ever for the camera, so don't let it.
+  // (If the page is zoomed all the same, a pinch must still be able to shrink it.)
+  const zoomed = () => !!window.visualViewport && visualViewport.scale > 1.01;
+  for (const type of ["gesturestart", "gesturechange"]) document.addEventListener(type, e => { if (!zoomed()) e.preventDefault(); }, { passive: false });
+  document.addEventListener("touchmove", e => { if (e.touches.length > 1 && !zoomed()) e.preventDefault(); }, { passive: false });
+
+  // Everything back where the whole board can be seen.
+  function resetView() {
+    // Safari won't shrink a zoomed page when asked, and keeps it zoomed through a reload.
+    // Only a fresh address clears it; the game is saved after every move, so nothing is lost.
+    if (zoomed()) return location.replace("./?view=" + Date.now());
+    layout();
+    Board3D.recentre(quest.on ? quest.color : state.mode === "ai" ? state.playerColor : null);
+    FlatBoard.setSide(quest.on ? quest.color : state.mode === "ai" ? state.playerColor : FlatBoard.side);
+  }
+
+  // Now and then a screen is turned, or the game comes back from the background, and the
+  // size it reports is an old one. So look again every so often; it costs next to nothing.
+  let fitted = "";
+  setInterval(() => {
+    if (document.hidden) return;
+    const wrap = document.getElementById("board3d-wrap"), menu = document.getElementById("btn-menu").getBoundingClientRect(), drawn = Board3D.size();
+    const now = [wrap.clientWidth, wrap.clientHeight, Math.round(menu.top), Math.round(menu.right)].join();
+    if (now !== fitted || drawn.w !== wrap.clientWidth || drawn.h !== wrap.clientHeight) { fitted = now; layout(); }
+    document.getElementById("btn-reset").hidden = !zoomed() && (FlatBoard.on || !Board3D.strayed());
+    document.documentElement.classList.toggle("zoomed", zoomed());
+  }, 700);
 
   // ---------- status / trays ----------
 
@@ -194,7 +223,6 @@
 
   // ---------- hints ----------
 
-  const SQ = i => "abcdefgh"[i % 8] + (8 - Math.floor(i / 8));
   let hintId = 0;
   let clue = null;                 // { move, reason }: a clue is on show, and this is what the next tap tells
   const hintLabel = document.querySelector("#btn-hint span");
@@ -233,15 +261,12 @@
   }
 
   function tellHint() {
-    const { move, reason } = clue, who = Pieces.NAMES[game.board[move.from]];
-    const foe = move.flags === "ep" ? Engine.other(game.turn) + "p" : game.board[move.to];
+    const { move, reason } = clue;
     state.selected = null;
     state.hint = move;
     refreshMarkers();
     hintLabel.textContent = "Hint";
-    statusMsg.textContent = "💡 " + (move.flags === "castleK" || move.flags === "castleQ" ? `Castle! Move your ${who} to ${SQ(move.to)}.`
-      : foe ? `Take ${foe === "bq" ? "" : "the "}${Pieces.NAMES[foe]} on ${SQ(move.to)} with your ${who} on ${SQ(move.from)}.`
-      : `Move your ${who} from ${SQ(move.from)} to ${SQ(move.to)}.`) + " " + reason;
+    statusMsg.textContent = `💡 ${Advice.order(game, move)} ${reason}`;
   }
 
   // ---------- moving ----------
@@ -379,7 +404,7 @@
     let title, sub, tally = "";
     if (fromStart) {
       const drawn = st.reason !== "checkmate", me = state.mode === "ai" ? state.playerColor : "w";
-      tally = Progress.add({ mode: state.mode, level: state.aiLevel, color: state.playerColor, end: drawn ? 2 : st.result === me ? 0 : 1, moves: Math.ceil(game.history.length / 2), own: !state.helps });
+      tally = Progress.add({ mode: state.mode, level: state.aiLevel, color: state.playerColor, end: drawn ? 2 : st.result === me ? 0 : 1, moves: Math.ceil(game.history.length / 2), own: !state.helps, line: Review.write(game) });
       state.counted = true;
     }
     if (st.reason === "checkmate") {
@@ -421,6 +446,15 @@
     log.textContent = "My Progress";
     log.addEventListener("click", () => Progress.show("battles"));
     btns.append(again, log, view);
+    if (fromStart && game.history.length > 1) {
+      const line = Review.write(game), { mode, playerColor: color } = state;
+      Review.prepare({ line, mode, color });              // gets a head start while he reads this
+      const look = document.createElement("button");
+      look.className = "btn go-review";
+      look.innerHTML = "🔍 Review the game<small>See your best moves and your slips</small>";
+      look.addEventListener("click", () => { overlay.remove(); Review.open({ line, mode, color }, () => document.body.appendChild(overlay)); });
+      btns.prepend(look);
+    }
     box.appendChild(btns);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
@@ -440,6 +474,7 @@
 
   async function newGame() {
     epoch++;
+    Review.drop();
     Battle3D.skip();
     await moving;                       // let a move in progress finish before clearing the board
     clearHint();
@@ -471,6 +506,7 @@
     if (state.mode === "ai" && state.playerColor === "b" && game.history.length === 1) return;     // only the enemy has moved
     clearHint();
     document.getElementById("gameover-overlay")?.remove();
+    Review.drop();
     const fallen = state.over;       // somebody's king is on the ground
     state.over = false;
     if (state.counted) { Progress.takeBack(); state.counted = false; }
@@ -490,7 +526,7 @@
 
   // ---------- the menu ----------
 
-  function openMenu() { $("menu").hidden = false; $("menu").firstElementChild.focus({ preventScroll: true }); }
+  function openMenu() { $("btn-review").hidden = !(state.over && fromStart && game.history.length > 1); $("menu").hidden = false; $("menu").firstElementChild.focus({ preventScroll: true }); }
   function closeMenu() { $("menu").hidden = true; }
   $("btn-menu").addEventListener("click", openMenu);
   $("menu").addEventListener("click", e => { if (e.target === $("menu") || e.target.closest(".q-close")) closeMenu(); });
@@ -582,11 +618,13 @@
     window.addEventListener("armies-ready", ready, { once: true });
   }
 
+  $("btn-review").addEventListener("click", () => { closeMenu(); Review.open({ line: Review.write(game), mode: state.mode, color: state.playerColor }); });
   $("btn-new").addEventListener("click", openSetup);
   $("orbit-hint").addEventListener("animationend", e => e.target.remove());       // said once is enough
   $("btn-undo").addEventListener("click", undo);
   $("btn-flip").addEventListener("click", () => { closeMenu(); Board3D.flipCamera(); FlatBoard.flip(); });
-  $("btn-view").addEventListener("click", () => { closeMenu(); faceFrom(quest.on ? quest.color : state.mode === "ai" ? state.playerColor : "w"); });
+  $("btn-view").addEventListener("click", () => { closeMenu(); resetView(); });
+  $("btn-reset").addEventListener("click", () => { $("btn-reset").hidden = true; resetView(); });
   $("btn-hint").addEventListener("click", showHint);
   $("toggle-battles").addEventListener("change", e => { state.battles = e.target.checked; keep(); });
   $("toggle-sound").addEventListener("change", e => { Sound.setMuted(!e.target.checked); });
@@ -661,6 +699,9 @@
       Board3D.syncTo(game);
       refreshMarkers();
     },
+
+    // whose men he may move, and whose side he sees it from
+    lead(color, look) { quest.color = color; if (look) faceFrom(color); },
 
     // remember a position, to come back to it later
     keep: () => ({ g: copyOf(game), lastMove: state.lastMove }),

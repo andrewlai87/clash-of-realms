@@ -49,6 +49,7 @@
       <button class="pad" id="btn-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a6.8 6.8 0 0 0-4 12.3c.8.6 1.2 1.4 1.2 2.2h5.6c0-.8.4-1.6 1.2-2.2a6.8 6.8 0 0 0-4-12.3z"/><path d="M9.6 19.2h4.8M10.5 21.5h3" class="line"/></svg><span>Hint</span></button>
       <button class="pad" id="btn-undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L4 10l5 5M4.5 10H14a5 5 0 0 1 0 10h-3" class="line"/></svg><span>Undo</span></button>
       <button class="pad" id="btn-flat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z" class="line"/><path d="M4 4h8v8H4zM12 12h8v8h-8z"/></svg><span>2D view</span></button>
+      <button class="pad pad-gold" id="btn-reset" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" class="line"/><circle cx="12" cy="12" r="2.6"/></svg><span>Reset</span></button>
     </div>
     <section id="quest-panel" hidden></section>
   </div>
@@ -59,8 +60,9 @@
       <h2 id="menu-title">Menu</h2>
       <div class="menu-row">
         <button class="btn own-game" id="btn-new">⚔ New Game</button>
+        <button class="btn own-game" id="btn-review" hidden>🔍 Review the game</button>
         <button class="btn btn-ghost own-game" id="btn-flip">⇅ Turn the board</button>
-        <button class="btn btn-ghost" id="btn-view">◎ Straighten the view</button>
+        <button class="btn btn-ghost" id="btn-view">◎ Reset the view</button>
         <button class="btn btn-ghost" id="btn-whos">♞ Who's who?</button>
       </div>
       <div class="toggle-row">
@@ -97,6 +99,9 @@
   <script src="js/quests/ideas.js"></script>
   <script src="js/quests/realms.js"></script>
   <script src="js/advice.js"></script>
+  <script src="js/verdict.js"></script>
+  <script src="js/openings.js"></script>
+  <script src="js/judge.js"></script>
   <script src="js/progress.js"></script>
   <script src="js3d/vendor/three.min.js"></script>
   <script src="js3d/vendor/GLTFLoader.js"></script>
@@ -123,6 +128,7 @@
   <script src="js3d/questfx3d.js"></script>
   <script src="js3d/app3d.js"></script>
   <script src="js/quests/quests.js"></script>
+  <script src="js/review.js"></script>
   <script src="js/parents.js"></script>
   <script>
     // Offline support — only registers on secure origins (https / localhost).

@@ -14,11 +14,12 @@
   --sq-dark: #976f42;
 }
 
+.zoomed body { touch-action: auto; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 body {
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;          /* no zooming the page: see app3d.js */
   font-family: "Palatino", "Palatino Linotype", "Book Antiqua", Georgia, serif;
   background: #14101d;
   color: var(--parchment);
@@ -214,6 +215,7 @@ header h1 {
 .pad:hover { filter: brightness(1.15); }
 .pad:active { transform: scale(0.95); }
 .pad:disabled { cursor: default; }
+.pad[hidden] { display: none; }
 /* Hint, while the advisors think */
 #btn-hint.thinking { color: #ffe9a8; animation: ponder 0.7s ease-in-out infinite alternate; }
 @keyframes ponder {
@@ -757,6 +759,84 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .modal .pg-note { margin: 10px 0 0; font-size: 14px; color: #a99cc2; }
 .modal .go-tally { font-style: normal; font-weight: bold; }
 
+.pg-last button { width: 40px; height: 40px; margin: -6px -2px; border-radius: 50%; border: 0; background: none; padding: 0; font-family: inherit; font-size: 14px; font-weight: bold; cursor: pointer; position: relative; z-index: 0; }
+.pg-last button::before { content: ""; position: absolute; inset: 5px; z-index: -1; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0 2px #1f1830, 0 0 0 4px #ffe2a0; }
+.pg-last button.e0 { --dot: var(--gold); background: none; }
+.pg-last button.e1 { --dot: #5b3346; background: none; }
+.pg-last button.e2 { --dot: #4a4a70; background: none; }
+.pg-last button:focus-visible { outline: 3px solid #ffe2a0; }
+.modal .pg-tip { margin: 6px 0 0; text-align: right; font-size: 14px; color: #cfc3e4; }
+
+/* ---------- Game Review ---------- */
+
+.go-btns .go-review { flex-basis: 100%; font-size: 18px; }
+.go-review small { display: block; font-size: 14px; font-weight: normal; }
+#menu #btn-review { grid-column: 1 / -1; }
+#menu #btn-review[hidden] { display: none; }
+
+#quest-panel.rv { grid-template: "head say row" 1fr "line line line" auto / 262px 1fr auto; min-height: 166px; }
+#quest-panel.rv .q-say { font-size: 17px; }
+.rv-line { grid-area: line; display: flex; gap: 12px; align-items: stretch; }
+#quest-panel .rv-step { flex: none; width: 74px; min-height: 56px; padding: 0 0 5px; font-size: 34px; line-height: 1; color: #ffe2a0; }
+.rv-step:disabled { opacity: 0.35; cursor: default; }
+.rv-track { position: relative; flex: 1; min-width: 0; border-radius: 8px; background: #130d1e; cursor: pointer; touch-action: none; }
+.rv-track:focus-visible { outline: 3px solid #ffe2a0; outline-offset: 2px; }
+.rv-track svg { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; }
+.rv-mine { fill: #b9a878; }
+.rv-foe { fill: #5d4d86; }
+.rv-track::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255, 250, 235, 0.35); }
+.rv-word { position: absolute; left: 8px; top: 3px; font-size: 12.5px; line-height: 1.2; color: #f4ecd8; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; pointer-events: none; z-index: 1; }
+.rv-word.rv-low { top: auto; bottom: 3px; }
+.rv-dots i { position: absolute; z-index: 4; pointer-events: none; width: 13px; height: 13px; margin: -6.5px; border-radius: 50%; border: 2px solid #130d1e; background: var(--tone); }
+.rv-now { position: absolute; z-index: 3; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 6px rgba(0, 0, 0, 0.9); pointer-events: none; }
+.rv-wait { color: #cfc3e4; font-style: italic; }
+
+.great { --tone: #ffd050; }
+.best, .good, .only { --tone: #86d98f; }
+.okay { --tone: #9cc3f0; }
+.mistake { --tone: #ffa45c; }
+.blunder { --tone: #ff6f66; }
+.rv-badge, #quest-panel .q-say .rv-badge { display: inline-flex; align-items: center; gap: 7px; margin-right: 5px; white-space: nowrap; color: var(--tone); }
+.rv-badge i, .rv-moves i, .rv-key i { display: inline-grid; place-items: center; min-width: 25px; height: 25px; padding: 0 4px; border-radius: 13px; background: var(--tone); color: #1c1428; font-style: normal; font-size: 15px; font-weight: bold; line-height: 1; }
+
+.rv-tally { display: flex; flex-wrap: wrap; gap: 4px 11px; margin: 4px 0; font-size: 16px; }
+.rv-tally em { font-style: normal; width: 44px; }
+#quest-panel .q-say .rv-tally .rv-badge { gap: 5px; margin: 0; }
+.rv-badge.none { opacity: 0.5; }
+
+.modal.rv-sheet { position: relative; width: 100%; max-width: min(94vw, 620px); max-height: 94vh; max-height: 94dvh; display: flex; flex-direction: column; padding: 20px 22px 14px; background: linear-gradient(180deg, #2b2240, #191226); color: var(--parchment); }
+.modal.rv-sheet p { font-style: normal; margin-bottom: 8px; color: #cfc3e4; }
+.rv-heads, .rv-moves li { display: grid; grid-template-columns: 34px 1fr 1fr; gap: 6px; align-items: center; }
+.rv-heads { padding: 0 6px 6px; text-align: left; font-size: 15px; color: var(--gold); }
+.rv-moves { list-style: none; overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 6px; }
+.rv-moves li { margin-bottom: 5px; }
+.rv-moves em { font-style: normal; font-size: 15px; color: #b9accf; }
+.rv-moves button { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 3px 9px 3px 5px; border-radius: 9px; border: 1px solid #4a3d63; background: rgba(255, 250, 235, 0.05); color: var(--parchment); font-family: inherit; font-size: 17px; text-align: left; cursor: pointer; }
+.rv-moves button.now { border: 2px solid #ffe2a0; background: rgba(216, 171, 74, 0.18); }
+.rv-moves button span { flex: 1; }
+.rv-moves button small { font-size: 15px; color: var(--tone); }
+.solo .rv-moves li { grid-template-columns: 34px 1fr; }
+.modal.rv-sheet.solo { max-width: min(94vw, 460px); }
+.rv-moves img { width: 36px; height: 36px; border-radius: 50%; }
+.rv-moves i:empty { visibility: hidden; }
+.modal.rv-sheet .rv-key { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; font-size: 14px; }
+
+@media (orientation: landscape) { #quest-panel.rv .btn-row { display: flex; flex-direction: row; gap: 8px; } #quest-panel.rv .btn-row .btn { padding-left: 14px; padding-right: 14px; } }
+@media (max-width: 1100px) and (orientation: landscape) { #quest-panel.rv { grid-template-columns: 226px 1fr auto; } }
+@media (orientation: portrait) {
+  #quest-panel.rv { grid-template: "head" auto "say" 1fr "row" auto "line" auto / 1fr; min-height: 300px; }
+  #quest-panel.rv .btn-row { flex-direction: row; }
+  #quest-panel.rv .btn-row .btn { flex: 1; padding-left: 6px; padding-right: 6px; }
+}
+@media (max-width: 500px) {
+  #quest-panel.rv { padding: 10px 11px; gap: 7px; min-height: 282px; }
+  #quest-panel.rv .q-face { width: 52px; height: 52px; }
+  #quest-panel.rv .q-say { font-size: 16px; line-height: 1.3; }
+  #quest-panel.rv .btn-row { gap: 6px; }
+  #quest-panel.rv .btn-row .btn { font-size: 14px; }
+  #quest-panel .rv-step { width: 58px; }
+}
+
 /* ---------- who's who, and the first visit ---------- */
 
 .modal.whos-sheet { max-width: min(95vw, 800px); padding: 22px 26px; }
@@ -900,7 +980,7 @@ i.battles { background: #8d7be0; }
   #orbit-hint { font-size: 12px; letter-spacing: 0; }
 }
 @media (max-width: 600px) and (orientation: portrait) {      /* three buttons get a line of their own */
-  #quest-panel:has(.three) { grid-template: "head" auto "pips" auto "say" 1fr "row" auto / 1fr; }
+  #quest-panel:not(.rv):has(.three) { grid-template: "head" auto "pips" auto "say" 1fr "row" auto / 1fr; }
   #quest-panel .btn-row.three { gap: 6px; flex-wrap: wrap; }       /* long labels take a second line */
   #quest-panel .btn-row.three .btn { flex: 1 1 auto; padding-left: 5px; padding-right: 5px; font-size: 13px; }
 }
@@ -910,6 +990,10 @@ i.battles { background: #8d7be0; }
   #quest-panel .btn-row { gap: 6px; }
   #quest-panel .btn-row.three { display: grid; grid-template-columns: 1fr 1fr; }
   #quest-panel .btn-row.three .btn:last-child { grid-column: 1 / -1; }
+  #quest-panel.rv { min-height: 0; row-gap: 6px; }
+  #quest-panel.rv .q-say { font-size: 15px; line-height: 1.25; }
+  #quest-panel.rv .btn-row { display: flex; flex-direction: row; }
+  #quest-panel.rv .rv-step { min-height: 38px; }
 }
 @media (max-width: 560px) {
   .questing #status-panel { left: var(--l); transform: none; }          /* the 2D button sits beside Menu here */

@@ -145,7 +145,15 @@ const Advice = (() => {
     return say("quiet", "No big tricks that I can see. Try a safe move that helps your army.", "It's a quiet, steady move. Not every move has to attack.");
   }
 
-  return { explain, exchange };
+  // the move itself, as something to do
+  function order(game, move) {
+    const who = nameOf(game.board[move.from]), foe = move.flags === "ep" ? E.other(game.turn) + "p" : game.board[move.to];
+    if (move.flags === "castleK" || move.flags === "castleQ") return `Castle! Move your ${who} to ${E.sqName(move.to)}.`;
+    if (foe) return `Take ${foe === "bq" ? "" : "the "}${nameOf(foe)} on ${E.sqName(move.to)} with your ${who} on ${E.sqName(move.from)}.`;
+    return `Move your ${who} from ${E.sqName(move.from)} to ${E.sqName(move.to)}.`;
+  }
+
+  return { explain, exchange, order };
 })();
 
 if (typeof module !== "undefined") module.exports = Advice;

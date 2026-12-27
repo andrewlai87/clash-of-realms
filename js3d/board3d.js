@@ -1186,7 +1186,27 @@ const Board3D = (() => {
     orbit.radius = home.radius;
   }
 
+  // Has he turned, tilted or zoomed far enough that some of the board may be out of sight?
+  // (Seen straight from the other side is fine: that's "Turn the board".)
+  function strayed() {
+    const side = Math.abs(Math.sin(orbit.theta)), zoom = orbit.radius / home.radius;
+    return !cinematic && (side > 0.3 || Math.abs(orbit.phi - home.phi) > 0.16 || zoom < 0.93 || zoom > 1.2);
+  }
+
+  // Back to the view that shows the whole board, whatever went wrong. Unlike setHome it
+  // measures the screen again, and centres the camera. `color` null: from the nearer side.
+  function recentre(color) {
+    if (!document.body.classList.contains("fighting")) { cinematic = false; lookTarget.set(0, 0.2, 0); }
+    resize();
+    const back = color ? color === "b" : Math.cos(orbit.theta) < 0, turn = Math.PI * 2;
+    const goal = back ? Math.PI : 0, off = ((goal - orbit.theta) % turn + turn * 1.5) % turn - Math.PI;
+    Tween.to(orbit, { theta: orbit.theta + off, phi: home.phi, radius: home.radius }, { duration: 450, easing: "inOut" });
+  }
+
+  const size = () => ({ w: renderer.domElement.clientWidth, h: renderer.domElement.clientHeight });
+
   return {
+    strayed, recentre, size,
     init, fullSync, syncTo, portrait, getPiece, addPiece, removePiece, commitMove,
     animateMove, quickCapture, slide, leap, walkTo, walkToPos, resetPose,
     setSelection, setLastMove, setCheck, setHint,

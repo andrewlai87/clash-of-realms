@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION with each release of the code.
  */
-const VERSION = "cor-v27";
+const VERSION = "cor-v28";
 
 const CODE = [
   ".",
@@ -32,6 +32,10 @@ const CODE = [
   "js/quests/ideas.js",
   "js/quests/realms.js",
   "js/advice.js",
+  "js/verdict.js",
+  "js/openings.js",
+  "js/judge.js",
+  "js/review.js",
   "js/progress.js",
   "js/quests/quests.js",
   "js/parents.js",
@@ -99,6 +103,7 @@ const ASSETS = [
   "assets/models/mx/anim_victory.glb",
   "assets/models/mx/anim_cast.glb",
   "assets/models/mx/anim_jump.glb",
+  "assets/stockfish/stockfish-19-lite-single.js", "assets/stockfish/stockfish-19-lite-single.wasm",
 ];
 
 // Models, pictures and libraries live in their own store, which updates to the

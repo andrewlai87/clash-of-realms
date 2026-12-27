@@ -376,6 +376,42 @@ const AI = (() => {
     return bestMoveFixed(game, cfg);
   }
 
+  // Looking back at a move that was played: how good was it, next to the best there was?
+  // Both are searched equally deep, so the scores can be compared. Scores are in hundredths
+  // of a pawn, for the side that moved. At least two moves deep, however long that takes.
+  function weigh(game, move, ms) {
+    const before = [deadline, nodeCount, killers, seen];
+    const legal = game.legalMoves(), played = legal.find(m => sameMove(m, move));
+    seen = new Set(game.seen || game.recent());
+    resetSearch(Infinity);
+    const until = performance.now() + ms;
+    let order = [played, ...legal.filter(m => m !== played)], found = null;
+    try {
+      for (let depth = 1; depth <= 12; depth++) {
+        if (depth > 2) deadline = until;
+        const scored = [];
+        let top = -Infinity, best = null, mine = null;
+        for (const m of order) {
+          game.make(m);
+          let s;
+          try { s = again(game) ? 0 : -search(game, depth - 1, -Infinity, m === played ? Infinity : -top, 1); }
+          finally { game.undo(); }
+          if (m === played) mine = s;
+          if (s > top) { top = s; best = m; }
+          scored.push({ m, s });
+        }
+        found = { best: mine >= top ? played : best, top, mine, depth, only: legal.length === 1 };
+        if (found.only || mine > MATE_SCORE - 1000 || top < 1000 - MATE_SCORE || performance.now() > until) break;
+        order = scored.sort((a, b) => b.s - a.s).map(x => x.m);
+      }
+    } catch (e) {
+      if (e !== TIME_UP) throw e;
+    } finally {
+      [deadline, nodeCount, killers, seen] = before;
+    }
+    return found;
+  }
+
   // ---------- thinking in the background ----------
 
   const PATIENCE = 20000;               // a worker silent for this long has died
@@ -421,6 +457,34 @@ const AI = (() => {
     });
   }
 
+  // Weighs a move in the background, with a helper of its own, so a game being played
+  // isn't disturbed. Ask for one at a time.
+  let judge = null, judging = null;
+  function weighLater(game, move, ms) {
+    const { board, turn, castling, ep, halfmove, fullmove } = game;
+    const position = { board: board.slice(), turn, castling: { ...castling }, ep, halfmove, fullmove, seen: game.recent() };
+    const here = () => new Promise(r => setTimeout(() => r(weigh(Object.assign(new Engine.Game(), position), move, ms)), 30));
+    if (alone) return here();
+    return new Promise(resolve => {
+      const giveUp = () => { stopWeighing(); alone = true; here().then(resolve); };
+      const timer = setTimeout(giveUp, PATIENCE);
+      judging = { answer: v => { clearTimeout(timer); judging = null; resolve(v); }, drop: () => { clearTimeout(timer); judging = null; } };
+      try {
+        if (!judge) {
+          judge = new Worker("js/ai-worker.js");
+          judge.onmessage = ({ data }) => { if (judging) judging.answer(data.verdict); };
+          judge.onerror = giveUp;
+        }
+        judge.postMessage({ position, move, ms });
+      } catch (e) { giveUp(); }
+    });
+  }
+  function stopWeighing() {
+    if (judging) judging.drop();
+    if (judge) judge.terminate();
+    judge = null;
+  }
+
   // Every legal move with its score for the side to move. Used by tools/puzzles.
   function rate(game, depth) {
     resetSearch(Infinity);
@@ -431,7 +495,7 @@ const AI = (() => {
     });
   }
 
-  return { bestMove, rate, evaluate, LEVELS };
+  return { bestMove, weigh, weighLater, stopWeighing, rate, evaluate, LEVELS, MATE: MATE_SCORE - 1000 };
 })();
 
 if (typeof module !== "undefined") module.exports = AI;
