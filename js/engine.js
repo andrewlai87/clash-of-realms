@@ -46,6 +46,20 @@ const Engine = (() => {
     };
   }
 
+  // { board, turn, castling } written down, to hand to another engine or remember
+  function toFEN({ board, turn, castling: c }) {
+    const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(y => board.slice(y * 8, y * 8 + 8).map(p => (p ? (p[0] === "w" ? p[1].toUpperCase() : p[1]) : "1")).join("").replace(/1+/g, r => r.length));
+    return `${rows.join("/")} ${turn} ${(c.wK ? "K" : "") + (c.wQ ? "Q" : "") + (c.bK ? "k" : "") + (c.bQ ? "q" : "") || "-"} - 0 1`;
+  }
+
+  // Could these armies come from a real game? (On the analysis board they can be far bigger.)
+  function ordinary(board) {
+    return ["w", "b"].every(c => {
+      const n = t => board.filter(p => p === c + t).length;
+      return n("p") + Math.max(0, n("q") - 1) + ["r", "b", "n"].reduce((sum, t) => sum + Math.max(0, n(t) - 2), 0) <= 8;
+    });
+  }
+
   // Is `sq` attacked by any piece of color `by`?
   function isAttacked(board, sq, by) {
     if (sq < 0) return false;
@@ -292,7 +306,7 @@ const Engine = (() => {
     return n;
   }
 
-  return { Game, perft, isAttacked, other, sqIndex, sqName, START_FEN };
+  return { Game, perft, isAttacked, other, sqIndex, sqName, toFEN, ordinary, START_FEN };
 })();
 
 if (typeof module !== "undefined") module.exports = Engine;

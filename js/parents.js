@@ -309,7 +309,7 @@ const Parents = (() => {
     save.left = 0;
     store();
     gated = true;
-    const kept = !ended ? "" : Review.on ? "Well fought, general! " : questing() ? "Well fought, general! Your quest will be waiting. " : "Well fought, general! Your battle is saved. ";
+    const kept = !ended ? "" : looking() ? "Well fought, general! " : questing() ? "Well fought, general! Your quest will be waiting. " : "Well fought, general! Your battle is saved. ";
     const more = save.free ? "Come back tomorrow, or ask a grown-up for more time." : ended ? "Ask a grown-up when you'd like to play again." : "They have the passcode.";
     await unlock({ title: ended || save.free ? "The armies are resting" : "Ask a grown-up to open the gates", text: kept + more, piece: ended || save.free ? "wr" : "wk" });
     await pickTime();
@@ -320,6 +320,7 @@ const Parents = (() => {
 
   const ready = () => document.body.classList.contains("ready");
   const questing = () => document.body.classList.contains("questing");
+  const looking = () => Review.on || Analysis.on;          // nothing there that can't be left at any time
   const fighting = () => document.body.classList.contains("fighting");
 
   let last = performance.now(), ticks = 0;
@@ -347,10 +348,10 @@ const Parents = (() => {
 
   // Time is up, but never in the middle of something: wait for a good place to stop, within reason.
   function windDown() {
-    const rest = questing() && !Review.on ? Quests.resting : Realm.idle;
+    const rest = questing() && !looking() ? Quests.resting : Realm.idle;
     if (told < 2) {
       told = 2;
-      if (!rest) note(questing() && !Review.on ? "Time's up! Finish this one, and then the armies will rest." : "Time's up! The armies will rest after this move.");
+      if (!rest) note(questing() && !looking() ? "Time's up! Finish this one, and then the armies will rest." : "Time's up! The armies will rest after this move.");
     }
     calm = rest ? calm + 1 : 0;
     const look = questing() || document.querySelector(".modal-overlay:not([hidden])") ? 4 : 1;         // there may be something to read

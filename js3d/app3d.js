@@ -29,7 +29,7 @@
   let epoch = 0;        // bumped whenever the position is replaced, so stale AI replies are dropped
 
   // While a quest runs it owns the board: moves go to quest.onMove, not the game.
-  const quest = { on: false, locked: true, color: "w", side: null, onMove: null, saved: null };
+  const quest = { on: false, locked: true, color: "w", side: null, onMove: null, saved: null, hands: null };      // hands: he is arranging the pieces himself (js/analysis.js)
 
   const statusMsg = document.getElementById("status-msg");
   const turnBanner = document.getElementById("turn-banner");
@@ -38,17 +38,20 @@
 
   // Giving orders by dragging. A drag ends in the same place as two taps would.
   const orders = {
-    canGo: sq => mayCommand() && state.legal.some(m => m.from === sq),
+    canGo: sq => quest.hands ? !!game.board[sq] : mayCommand() && state.legal.some(m => m.from === sq),
     // Take hold of a piece. Returns the squares it may go to, as [{ to, take }], or
     // null if there's nothing of his to command there.
     lift(sq) {
+      if (quest.hands) return game.board[sq] ? game.board.map((p, to) => ({ to, take: !!p, square: true })).filter(t => t.to !== sq) : null;
       if (!mayCommand() || (game.board[sq] || " ")[0] !== game.turn) return null;
       if (state.selected !== sq) { state.selected = null; onSquareClick(sq); }
       if (state.selected !== sq) return [];              // it can't move, and he has been told why
       return state.legal.filter(m => m.from === sq).map(m => ({ to: m.to, take: !!game.board[m.to] || m.flags === "ep" }));
     },
     // Let go over `to`. Back where it began, the piece stays picked, as after a tap; over nothing, it's put down.
+    // `to` is null when it was let go beside the board, and undefined when he changed his mind.
     drop(from, to) {
+      if (quest.hands) { if (to !== undefined && to !== from) quest.hands.move(from, to); return; }
       if (state.selected !== from || to === from) return;           // (or the position changed under his finger)
       if (to != null) return onSquareClick(to);
       state.selected = null;
@@ -57,7 +60,7 @@
   };
 
   Board3D.init(document.getElementById("board3d"), onSquareClick, sq =>
-    (game.board[sq] || " ")[0] === game.turn || state.selected != null && state.legal.some(m => m.from === state.selected && m.to === sq), orders);
+    !!quest.hands || (game.board[sq] || " ")[0] === game.turn || state.selected != null && state.legal.some(m => m.from === state.selected && m.to === sq), orders);
   FlatBoard.init(document.getElementById("board3d-wrap"), onSquareClick, orders, () => {
     if (FlatBoard.on) Battle3D.skip();       // switching to the flat view ends a fight in progress
     Board3D.setCovered(FlatBoard.on);
@@ -103,8 +106,9 @@
     // Only a fresh address clears it; the game is saved after every move, so nothing is lost.
     if (zoomed()) return location.replace("./?view=" + Date.now());
     layout();
-    Board3D.recentre(quest.on ? quest.color : state.mode === "ai" ? state.playerColor : null);
-    FlatBoard.setSide(quest.on ? quest.color : state.mode === "ai" ? state.playerColor : FlatBoard.side);
+    const free = document.body.classList.contains("analyzing");       // he plays both sides: from whichever he's on
+    Board3D.recentre(free ? null : quest.on ? quest.color : state.mode === "ai" ? state.playerColor : null);
+    FlatBoard.setSide(free ? FlatBoard.side : quest.on ? quest.color : state.mode === "ai" ? state.playerColor : FlatBoard.side);
   }
 
   // Now and then a screen is turned, or the game comes back from the background, and the
@@ -139,9 +143,9 @@
   // in a quest the side changes from puzzle to puzzle, so the banner says which one he is
   function showSide(c) {
     const words = `You are ${c === "w" ? "White" : "Black"}`;
+    if (statusMsg.textContent !== factionName(c)) statusMsg.textContent = factionName(c);
     if (turnBanner.textContent.trim() === words) return;          // read aloud once, not after every move
     turnBanner.innerHTML = `<span class="shield shield-${c}"></span> ${words}`;
-    statusMsg.textContent = factionName(c);
   }
 
   function refreshMarkers() {
@@ -184,6 +188,7 @@
   }
 
   function onSquareClick(i) {
+    if (quest.hands) return quest.hands.tap(i);
     if (!mayCommand()) return;
     const p = game.board[i];
     if (state.selected != null) {
@@ -539,12 +544,17 @@
 
   function closeSetup() { const s = $("setup-overlay"); if (s) s.remove(); }
 
+  const card = (name, chosen) => ([value, face, label, about]) => `
+      <label class="card"><input type="radio" name="${name}" value="${value}"${value === chosen ? " checked" : ""}>
+        ${portrait(face[1], face[0])}<span><strong>${label}</strong><small>${about}</small></span></label>`;
+  const strengths = level => `<legend>How strong?</legend><div class="cards cards-six">${LEVELS.map(card("level", level)).join("")}</div>`;
+  const armies = (color, first) => `<legend>Which army will you lead?</legend><div class="cards">${[
+        ["w", "wq", "The Ivory Order (White)"], ["b", "bq", "The Obsidian Legion (Black)"],
+      ].map(a => [...a, a[0] === first ? "You move first" : "The enemy moves first"]).map(card("color", color)).join("")}</div>`;
+
   function openSetup() {
     closeMenu();
     closeSetup();
-    const card = (name, chosen) => ([value, face, label, about]) => `
-      <label class="card"><input type="radio" name="${name}" value="${value}"${value === chosen ? " checked" : ""}>
-        ${portrait(face[1], face[0])}<span><strong>${label}</strong><small>${about}</small></span></label>`;
     const overlay = document.createElement("div");
     overlay.className = "modal-overlay";
     overlay.id = "setup-overlay";
@@ -554,10 +564,8 @@
       <fieldset><legend>Who will you face?</legend><div class="cards">${[
         ["ai", "bk", "The Computer", "Pick how strong it is"], ["2p", "wk", "A Friend", "Take turns on this screen"],
       ].map(card("mode", state.mode)).join("")}</div></fieldset>
-      <fieldset class="versus-computer"><legend>How strong?</legend><div class="cards cards-six">${LEVELS.map(card("level", state.aiLevel)).join("")}</div></fieldset>
-      <fieldset class="versus-computer"><legend>Which army will you lead?</legend><div class="cards">${[
-        ["w", "wq", "The Ivory Order (White)", "You move first"], ["b", "bq", "The Obsidian Legion (Black)", "The enemy moves first"],
-      ].map(card("color", state.playerColor)).join("")}</div></fieldset>
+      <fieldset class="versus-computer">${strengths(state.aiLevel)}</fieldset>
+      <fieldset class="versus-computer">${armies(state.playerColor, "w")}</fieldset>
       <p class="versus-friend">The Ivory Order (White) moves first.</p>
       ${game.history.length && !state.over ? "<p>This ends the game you're playing now.</p>" : ""}
       <button class="btn">⚔ Start</button></form>`;
@@ -570,6 +578,29 @@
       Object.assign(state, { mode: form.elements.mode.value, aiLevel: form.elements.level.value, playerColor: form.elements.color.value });
       closeSetup();
       newGame();
+    });
+    overlay.addEventListener("click", e => { if (e.target === overlay || e.target.closest(".q-close")) closeSetup(); });
+    document.body.appendChild(overlay);
+  }
+
+  // Asks whom he'll face from the position on the analysis board. Nothing happens if he closes it.
+  function askFoe({ level, color, turn }, start) {
+    closeSetup();
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.id = "setup-overlay";
+    overlay.innerHTML = `<form class="modal sheet setup" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <button type="button" class="q-close" aria-label="Close">✕</button>
+      <h2 id="setup-title">Play From Here</h2>
+      <fieldset>${strengths(level || state.aiLevel)}</fieldset>
+      <fieldset>${armies(color, turn)}</fieldset>
+      <p>This is a practice battle. Your own game stays as it is.</p>
+      <button class="btn">⚔ Start</button></form>`;
+    const form = overlay.firstChild;
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      closeSetup();
+      start({ level: form.elements.level.value, color: form.elements.color.value });
     });
     overlay.addEventListener("click", e => { if (e.target === overlay || e.target.closest(".q-close")) closeSetup(); });
     document.body.appendChild(overlay);
@@ -661,7 +692,7 @@
       if (!quest.on) return;
       Battle3D.skip();
       await acting;
-      Object.assign(quest, { on: false, onMove: null });
+      Object.assign(quest, { on: false, onMove: null, hands: null });
       Object.assign(game, quest.saved.g);
       Object.assign(state, { lastMove: quest.saved.lastMove, over: quest.saved.over, selected: null, hint: null, mark: null });
       quest.saved = null;
@@ -686,6 +717,23 @@
       refreshMarkers();
     },
 
+    // Put a position on the board as it is, without turning it around. With `hands`, he may arrange
+    // the pieces: hands.move(from, to) is told of every drag, and hands.tap(sq) of every tap.
+    arrange(fen, hands) {
+      if (hands !== undefined) quest.hands = hands;
+      if (!fen) return;
+      game.load(fen);
+      quest.locked = true;
+      quest.side = null;
+      refreshStatus();
+      Object.assign(state, { lastMove: null, selected: null, hint: null, mark: null });
+      Board3D.syncTo(game);
+      refreshMarkers();
+    },
+
+    askFoe,
+    levelName: id => (LEVELS.find(l => l[0] === id) || [])[2],
+
     play(move, battle) {
       acting = performMove(move, battle).then(() => { if (game.inCheck()) Sound.check(); });
       return acting;
@@ -700,8 +748,12 @@
       refreshMarkers();
     },
 
-    // whose men he may move, and whose side he sees it from
-    lead(color, look) { quest.color = color; if (look) faceFrom(color); },
+    // whose men he may move, whose side he sees it from, and which side the banner says he is (null: no banner)
+    lead(color, look, side) {
+      quest.color = color;
+      if (look) faceFrom(color);
+      if (side !== undefined) { quest.side = side; refreshStatus(); }
+    },
 
     // remember a position, to come back to it later
     keep: () => ({ g: copyOf(game), lastMove: state.lastMove }),

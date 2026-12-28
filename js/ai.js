@@ -120,6 +120,7 @@ const AI = (() => {
   let deadline = Infinity;
   let nodeCount = 0;
   let seen = new Set();   // positions this game has already been through
+  let rungs = MAX_QPLY;   // how many captures in a row quiesce() follows
   let killers = [];   // killers[ply] = [move, move] — quiet moves that caused cutoffs
 
   function resetSearch(dl) {
@@ -231,7 +232,7 @@ const AI = (() => {
     }
     // still in check after all that: judge the board as it stands. (An endless score
     // here once spoiled every move, and the computer had none to play.)
-    if (qply >= MAX_QPLY) return inCheck ? (mover === "w" ? evaluate(game) : -evaluate(game)) : alpha;
+    if (qply >= rungs) return inCheck ? (mover === "w" ? evaluate(game) : -evaluate(game)) : alpha;
     const pseudo = game.pseudoMoves(mover);
     const moves = inCheck ? pseudo : pseudo.filter(m => isCapture(game, m) || m.promo === "q");
     orderMoves(game, moves, qply);
@@ -368,6 +369,7 @@ const AI = (() => {
   async function decide(game, level, hintMs) {
     const cfg = LEVELS[level] || LEVELS.knight;
     seen = new Set(game.seen || game.recent());
+    if (!Engine.ordinary(game.board)) return decideHuge(game, cfg, hintMs);
     if (typeof cfg.timeMs === "number") {
       resetSearch(performance.now() + (hintMs || cfg.timeMs));
       return await iterativeDeepen(game, cfg, !!hintMs);
@@ -376,11 +378,28 @@ const AI = (() => {
     return bestMoveFixed(game, cfg);
   }
 
+  // Armies too big for a real game (from the analysis board): every level looks as far as
+  // it can in about a second, and the easy ones are still careless now and then.
+  async function decideHuge(game, cfg, hintMs) {
+    rungs = 2;
+    try {
+      const careless = !hintMs && cfg.slips && Math.random() < cfg.slips;
+      resetSearch(performance.now() + (hintMs || 900));
+      if (careless) {
+        try { return bestMoveFixed(game, { depth: 1, slips: 1, worst: cfg.worst }); }
+        catch (e) { if (e !== TIME_UP) throw e; return game.legalMoves()[0] || null; }
+      }
+      return await iterativeDeepen(game, { maxDepth: cfg.maxDepth || cfg.depth }, true);
+    } finally { rungs = MAX_QPLY; }
+  }
+
   // Looking back at a move that was played: how good was it, next to the best there was?
   // Both are searched equally deep, so the scores can be compared. Scores are in hundredths
   // of a pawn, for the side that moved. At least two moves deep, however long that takes.
+  // With armies too big for a real game, that could be minutes: then it's a quick guess.
   function weigh(game, move, ms) {
-    const before = [deadline, nodeCount, killers, seen];
+    const before = [deadline, nodeCount, killers, seen], huge = !Engine.ordinary(game.board);
+    if (huge) rungs = 2;
     const legal = game.legalMoves(), played = legal.find(m => sameMove(m, move));
     seen = new Set(game.seen || game.recent());
     resetSearch(Infinity);
@@ -388,7 +407,7 @@ const AI = (() => {
     let order = [played, ...legal.filter(m => m !== played)], found = null;
     try {
       for (let depth = 1; depth <= 12; depth++) {
-        if (depth > 2) deadline = until;
+        if (depth > (huge ? 1 : 2)) deadline = until;
         const scored = [];
         let top = -Infinity, best = null, mine = null;
         for (const m of order) {
@@ -408,6 +427,7 @@ const AI = (() => {
       if (e !== TIME_UP) throw e;
     } finally {
       [deadline, nodeCount, killers, seen] = before;
+      rungs = MAX_QPLY;
     }
     return found;
   }

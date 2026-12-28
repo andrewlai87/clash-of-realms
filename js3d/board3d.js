@@ -631,7 +631,7 @@ const Board3D = (() => {
     let to = null, take = false, least = 0.75;
     for (const t of aim.targets) {
       let d = ground(t.to);
-      if (pieces[t.to] && held < 0.5) {           // pointing at the enemy itself counts too
+      if (pieces[t.to] && held < 0.5 && !t.square) {           // pointing at the enemy itself counts too
         d = Math.min(d, 0.25 + 1.6 * missedBy(ray, t.to));
       }
       if (d < least) { least = d; to = t.to; take = t.take; }
@@ -664,12 +664,28 @@ const Board3D = (() => {
     }
   }
 
+  // the square at a point on the screen, going by the floor, not by the figures; null beside the board
+  function squareAtPoint(x, y) {
+    const at = lookThrough(x, y).intersectPlane(floor, new THREE.Vector3());
+    for (let i = 0; at && i < 64; i++) if (Math.abs(at.x - worldX(i)) <= 0.5 && Math.abs(at.z - worldZ(i)) <= 0.5) return i;
+    return null;
+  }
+
+  // light up the square a piece from outside the board is about to be put on
+  function showSpot(sq, take) {
+    aimGroup.visible = spot.visible = spotRing.visible = sq != null;
+    trail.visible = false;
+    if (sq == null) return;
+    for (const m of [spot, spotRing]) { m.position.x = worldX(sq); m.position.z = worldZ(sq); m.material.color.setHex(take ? AIM.take : AIM.move); }
+    spot.material.opacity = 0.7;
+  }
+
   function endAim(given) {
     if (!aim) return;
     const { from, to } = aim;
     aim = null;
     aimGroup.visible = false;
-    orders.drop(from, given ? to : null);
+    orders.drop(from, given ? to : undefined);
   }
 
   // ---------- pieces ----------
@@ -1206,7 +1222,7 @@ const Board3D = (() => {
   const size = () => ({ w: renderer.domElement.clientWidth, h: renderer.domElement.clientHeight });
 
   return {
-    strayed, recentre, size,
+    strayed, recentre, size, squareAtPoint, spot: showSpot,
     init, fullSync, syncTo, portrait, getPiece, addPiece, removePiece, commitMove,
     animateMove, quickCapture, slide, leap, walkTo, walkToPos, resetPose,
     setSelection, setLastMove, setCheck, setHint,

@@ -84,7 +84,7 @@ const FlatBoard = (() => {
       ghost.remove(); aim.remove();
       cells[cellOf(from)].classList.remove("held");
       placed = given && to != null && to !== from ? { from, to } : null;
-      orders.drop(from, given ? to : null);
+      orders.drop(from, given ? to : undefined);
     };
 
     grid.addEventListener("pointerdown", e => {
@@ -188,6 +188,18 @@ const FlatBoard = (() => {
       `<path class="fb-head" d="M${tx} ${ty}L${hx - uy * 0.2} ${hy + ux * 0.2}L${hx + uy * 0.2} ${hy - ux * 0.2}z"/>`;
   }
 
+  // the square at a point on the screen, or null beside the board
+  function squareAtPoint(x, y) {
+    const box = grid.getBoundingClientRect(), cx = Math.floor((x - box.left) / box.width * 8), cy = Math.floor((y - box.top) / box.height * 8);
+    return cx < 0 || cx > 7 || cy < 0 || cy > 7 ? null : squareAt(cy * 8 + cx);
+  }
+
+  // light up the square a piece is about to be put on
+  function spot(sq) {
+    for (const c of cells) c.classList.remove("fb-spot");
+    if (sq != null) cells[cellOf(sq)].classList.add("fb-spot");
+  }
+
   // slide the moving symbol across, in step with the 3D figure behind it
   function slide(move) {
     const done = placed && placed.from === move.from && placed.to === move.to;
@@ -209,5 +221,5 @@ const FlatBoard = (() => {
     });
   }
 
-  return { init, render, slide, setSide, flip, setOn, glyph, get side() { return side; }, get on() { return on; } };
+  return { init, render, slide, squareAtPoint, spot, setSide, flip, setOn, glyph, get side() { return side; }, get on() { return on; } };
 })();

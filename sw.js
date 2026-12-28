@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION with each release of the code.
  */
-const VERSION = "cor-v29";
+const VERSION = "cor-v30";
 
 const CODE = [
   ".",
@@ -36,6 +36,7 @@ const CODE = [
   "js/openings.js",
   "js/judge.js",
   "js/review.js",
+  "js/analysis.js",
   "js/progress.js",
   "js/quests/quests.js",
   "js/parents.js",

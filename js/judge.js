@@ -12,7 +12,7 @@
 const Judge = (() => {
 
   const ENGINE = "assets/stockfish/stockfish-19-lite-single.js";
-  const NODES = 100000, HARD = 500000;             // positions to look at: about a tenth of a second on a computer, and a second look
+  const NODES = 100000, CLOSE = 250000, HARD = 500000;      // positions to look at: about a tenth of a second on a computer; for a close call; and a really long look
   const PATIENCE = 15000;                          // silent for this long: it has died
   const DOWNLOAD = 15000, START = 10000;            // the first time it has to be fetched; after that it starts at once, or never
   const FULL = AI.MATE + 1000;
@@ -73,32 +73,57 @@ const Judge = (() => {
 
   const nameOf = m => Engine.sqName(m.from) + Engine.sqName(m.to) + (m.promo || "");
 
+  // the last thing it said about each line it looked at, best line first: { top, depth, pv }
+  function read(out) {
+    const lines = [];
+    for (const l of out) {
+      const m = l.match(/ depth (\d+) .*score (cp|mate) (-?\d+)\b(?! (?:upper|lower)bound)/), n = l.match(/ multipv (\d+)/);
+      if (m) lines[n ? n[1] - 1 : 0] = { depth: +m[1], pv: (l.split(" pv ")[1] || "").split(" "), top: m[2] === "cp" ? +m[3] : +m[3] > 0 ? FULL - 2 * m[3] : -FULL - 2 * m[3] };
+    }
+    return lines.filter(Boolean);
+  }
+
   // The best move in a position, and its score for the side to move.
-  // `but`: as if this move weren't allowed.
+  // `hard`: look for longer ("close": not quite as long). `but`: as if this move weren't allowed. A game that didn't begin like any other says where in `root`.
   async function look(game, hard, but) {
+    if (!Engine.ordinary(game.board)) return null;      // it's only made for armies of up to 16
+    const start = game.root ? "fen " + game.root : "startpos";
     const line = game.history.map(h => nameOf(h.move)).join(" ") + (but ? " but " + nameOf(but) : "");
-    if (game.history.length !== (game.fullmove - 1) * 2 + (game.turn === "b" ? 1 : 0)) return null;      // not a whole game: it wouldn't know the position
-    const have = known.get(line);
-    if (have && (have.hard || !hard)) return have;
+    if (!game.root && game.history.length !== (game.fullmove - 1) * 2 + (game.turn === "b" ? 1 : 0)) return null;      // not a whole game: it wouldn't know the position
+    const have = known.get(start + line);
+    const nodes = !hard ? NODES : hard === "close" ? CLOSE : HARD;
+    if (have && have.nodes >= nodes) return have;
     if (!await wake()) return null;
-    const w = worker, out = await say([`position startpos moves ${line.split(" but ")[0]}`, (hard ? `go nodes ${HARD} movetime 2500` : `go nodes ${NODES} movetime 700`) + (but ? " searchmoves " + game.legalMoves().map(nameOf).filter(n => n !== nameOf(but)).join(" ") : "")], /^bestmove/, PATIENCE);
+    const w = worker, out = await say([`position ${start} moves ${line.split(" but ")[0]}`, `go nodes ${nodes} movetime ${{ [NODES]: 700, [CLOSE]: 1500, [HARD]: 2500 }[nodes]}` + (but ? " searchmoves " + game.legalMoves().map(nameOf).filter(n => n !== nameOf(but)).join(" ") : "")], /^bestmove/, PATIENCE);
     if (!out) {
       if (w === worker) { failures++; rest(); }
       return null;
     }
     const word = out[out.length - 1].split(" ")[1], best = game.legalMoves().find(m => nameOf(m) === word);
-    let top = null, depth = 0, pv = [];
-    for (const l of out) {
-      const m = l.match(/ depth (\d+) .*score (cp|mate) (-?\d+)\b(?! (?:upper|lower)bound)/);
-      if (!m) continue;
-      depth = +m[1];
-      pv = (l.split(" pv ")[1] || "").split(" ");
-      top = m[2] === "cp" ? +m[3] : +m[3] > 0 ? FULL - 2 * m[3] : -FULL - 2 * m[3];
-    }
-    if (!best || top === null) return null;
-    const found = { best, top, depth, pv, hard: !!hard };
-    known.set(line, found);
+    const said = read(out)[0];
+    if (!best || !said) return null;
+    const { top, depth, pv } = said;
+    const found = { best, top, depth, pv, nodes, hard: nodes === HARD };
+    known.set(start + line, found);
     return found;
+  }
+
+  // What he could do if the enemy did nothing about his last move: the same board, with him to move again.
+  async function passNow(after, hard) {
+    const there = Engine.toFEN({ board: after.board, turn: Engine.other(after.turn), castling: after.castling });
+    if (after.inCheck() || !await wake()) return null;
+    const out = await say([`position fen ${there}`, hard ? `go nodes ${HARD} movetime 2500` : `go nodes ${NODES / 2} movetime 400`], /^bestmove/, PATIENCE);
+    const l = out && read(out);
+    return l && l[0] ? l[0] : null;
+  }
+
+  // the enemy's best answers (up to four), best first
+  async function answersNow(after) {
+    if (!await wake()) return null;
+    const w = worker, line = after.history.map(h => nameOf(h.move)).join(" ");
+    const out = await say(["setoption name MultiPV value 4", `position startpos moves ${line}`, `go nodes ${HARD / 2} movetime 2000`], /^bestmove/, PATIENCE);
+    if (w === worker) w.postMessage("setoption name MultiPV value 1");
+    return out && read(out);
   }
 
   // How good was this move, next to the best there was? Without a move, only the best.
@@ -117,8 +142,11 @@ const Judge = (() => {
 
   const weigh = (game, move, hard) => (turn = turn.then(() => weighNow(game, move, hard)).catch(() => null));
 
-  // the score of the best move there was apart from this one, after a longer look; null if it can't say
-  const without = (game, move) => (turn = turn.then(() => look(game, true, move)).then(found => found && found.top).catch(() => null));
+  // the score of the best move there was apart from this one; null if it can't say
+  const without = (game, move, hard) => (turn = turn.then(() => look(game, hard, move)).then(found => found && found.top).catch(() => null));
 
-  return { weigh, without, rest };
+  const pass = (after, hard) => (turn = turn.then(() => passNow(after, hard)).catch(() => null));
+  const answers = after => (turn = turn.then(() => answersNow(after)).catch(() => null));
+
+  return { weigh, without, pass, answers, rest };
 })();

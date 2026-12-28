@@ -17,6 +17,7 @@ const Review = (() => {
   const WEIGH_MS = 300, LONGER_MS = 1200;          // for each move; and for one that needs a second look
   const EVEN = 2;                                  // moves this close in winning chances are as good as each other
   const { GRADES, bad } = Verdict;
+  const SPECIAL = ["brilliant", "great", "tricky"];
 
   // ---------- writing a game down, and reading it back ----------
 
@@ -77,7 +78,7 @@ const Review = (() => {
     const before = s.positions[i], prev = s.moves[i - 1];
     return {
       before, move: s.moves[i], after: s.positions[i + 1], found: s.found[i], next: s.found[i + 1] || null,
-      last: prev ? { to: prev.to, hit: before.history[i - 1].captured } : null,
+      last: prev ? { to: prev.to, hit: before.history[i - 1].captured, promo: prev.promo || null } : null,
       over: i === s.moves.length - 1 ? s.over : null,
       slip: !!s.graded[i - 1] && Verdict.bad(s.graded[i - 1].grade),
     };
@@ -102,15 +103,15 @@ const Review = (() => {
     else Judge.rest();
   }
 
-  // Something was left for the enemy to take, and the move is still good: a brilliant sacrifice, or a
-  // trap? Both have to stand up to a longer look. Gives the new result, or nothing.
+  // Is a good move something more: a brilliant sacrifice, a great move, or a tricky one? Each has to stand
+  // up to a longer look. Gives the new result, or nothing.
   async function rare(s, i, result) {
     const line = [s.positions[i], s.moves[i]], after = s.positions[i + 1];
     if (result.drop < 2 && Verdict.offer(stepAt(s, i))) {
-      const found = await ask(...line, true, s), other = found && found.hard && !s.dropped ? await Judge.without(...line) : null;
+      if (!await longer(s, i)) return;
+      const other = s.found[i].hard ? await Judge.without(...line, true) : null;
       if (s.dropped) return;
       if (other !== null) {
-        s.found[i] = found;
         result = Verdict.grade(stepAt(s, i));
         if (Verdict.brilliant(stepAt(s, i), result, other)) {
           const taken = copy(after);                       // and if they do take it?
@@ -120,33 +121,68 @@ const Review = (() => {
         }
       }
     }
-    const bait = Verdict.offer(stepAt(s, i), true), last = s.graded[i - 2];
-    if (!bait || last && last.grade === "tricky" && last.trap.at === bait.at || !["best", "good"].includes(result.grade)) return result;
-    const ways = after.legalMoves().filter(m => m.to === bait.at), grabs = [];
-    for (const hard of [false, true]) {
-      grabs.length = 0;
-      for (const m of ways) {
-        grabs.push(await ask(after, m, hard, s));
+    // (going back and forth, the same move in the same position is only great once)
+    const place = k => s.positions[k].turn + s.positions[k].board.join(), again = s.graded.some((r, k) => k < i && r.grade === "great" && place(k + 1) === place(i + 1));
+    if (!again && !s.opening.known[i + 1] && Verdict.special(stepAt(s, i), result)) {
+      // a great move? Look at what else there was; only a clear answer is worth the longer look
+      const quick = await Judge.without(...line, false);
+      if (s.dropped) return;
+      if (quick !== null && Verdict.great(stepAt(s, i), result, quick)) {
+        if (!await longer(s, i)) return;
+        const other = s.found[i].hard ? await Judge.without(...line, true) : null;
         if (s.dropped) return;
-        if (!Verdict.tricky(result, grabs)) return result;
+        if (other !== null) {
+          result = Verdict.grade(stepAt(s, i));
+          if (Verdict.great(stepAt(s, i), result, other)) return Object.assign(result, { grade: "great" });
+        }
       }
     }
-    const taken = copy(after), next = s.moves[i + 1];
-    taken.make(bait.by);
-    const then = taken.status().over ? null : await ask(taken, undefined, false, s);
-    if (!then || Verdict.chance(then.top) < 55) return result;          // it only saves him from worse
-    const soon = Verdict.ahead(taken, then.pv, bait.piece), val = p => Tactics.VALUE[p[1]];
-    return Object.assign(result, { grade: "tricky", trap: { piece: bait.piece, at: bait.at, mate: then.top >= AI.MATE, soon: soon && val(soon.piece) > val(bait.piece) ? soon : null, fell: !!next && next.to === bait.at } });
+    // a tricky one? What could he do if they didn't see what he's up to, and how many ways out do they have?
+    if (!["best", "good"].includes(result.grade) || !s.found[i + 1]) return result;
+    let threat = null;
+    for (const hard of [false, true]) {
+      const pass = await Judge.pass(after, hard);
+      if (s.dropped) return;
+      threat = Verdict.threat(stepAt(s, i), result, pass);
+      if (!threat) return result;
+    }
+    const before = s.graded[i - 2];                       // still the same threat as last time
+    if (before && before.grade === "tricky" && before.trap.piece === threat.piece && !!before.trap.mate === !!threat.mate) return result;
+    const lines = await Judge.answers(after);
+    if (s.dropped || !lines || !lines.length) return result;
+    const ways = Verdict.answers(threat, after, lines), { top, mine } = s.found[i + 1];
+    if (!Verdict.tricky(threat, ways)) return result;
+    return Object.assign(result, { grade: "tricky", trap: { ...threat, ...ways, fell: Verdict.chance(top) - Verdict.chance(mine) >= 14 } });
+  }
+
+  // Take a longer look at a move. False if he left meanwhile.
+  async function longer(s, i, hard = true) {
+    const found = await ask(s.positions[i], s.moves[i], hard, s);
+    if (s.dropped) return false;
+    s.found[i] = found;
+    if (s.found[i + 1] && found.sharp) {                   // it looked at the reply for longer too (so this is quick)
+      const reply = await ask(s.positions[i + 1], s.moves[i + 1], false, s);
+      if (s.dropped) return false;
+      if (reply.sharp) s.found[i + 1] = reply;
+    }
+    // and it says more about the move before, that led to it
+    const was = s.graded[i - 1];
+    if (!was) return true;
+    const now = Verdict.grade(stepAt(s, i - 1)), fine = !bad(now.grade) && now.grade !== "okay";
+    if (SPECIAL.includes(was.grade) && fine) return true;
+    if (now.grade === "okay" && s.opening.known[i]) now.grade = "good";
+    s.graded[i - 1] = now;
+    return true;
   }
 
   async function settle(s, i) {
-    if (Verdict.unsure(stepAt(s, i))) {
-      const found = await ask(s.positions[i], s.moves[i], true);
-      if (s.dropped) return;
-      s.found[i] = found;
-    }
+    if (Verdict.unsure(stepAt(s, i)) && !await longer(s, i)) return;
     let result = Verdict.grade(stepAt(s, i));
     const own = s.mode !== "ai" || s.positions[i].turn === s.color;
+    if (own && s.found[i].sharp && !(result.grade === "okay" && s.opening.known[i + 1]) && Verdict.close(stepAt(s, i), result)) {
+      if (!await longer(s, i, "close")) return;
+      result = Verdict.grade(stepAt(s, i));
+    }
     if (own && s.found[i].sharp && !Verdict.bad(result.grade) && result.grade !== "okay") {
       const special = await rare(s, i, result);
       if (s.dropped) return;
@@ -164,7 +200,7 @@ const Review = (() => {
   const next = k => { do k++; while (k < S.moves.length && !isStop(k)); return Math.min(k, S.moves.length); };
   const prev = k => { do k--; while (k > 0 && !isStop(k)); return Math.max(k, 0); };
   const nearest = k => { for (let d = 0; ; d++) for (const x of [k - d, k + d]) if (x >= 0 && x <= S.moves.length && isStop(x)) return x; };
-  const isKey = i => his(i) && S.graded[i] && (bad(S.graded[i].grade) || ["brilliant", "great", "tricky"].includes(S.graded[i].grade));
+  const isKey = i => his(i) && S.graded[i] && (bad(S.graded[i].grade) || SPECIAL.includes(S.graded[i].grade));
 
   // ---------- the panel ----------
 
