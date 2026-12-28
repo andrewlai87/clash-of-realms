@@ -257,7 +257,7 @@ const Quests = (() => {
     if (victim && Tactics.winsMaterial(g, reply) && Tactics.VALUE[victim[1]] > Math.max(1, took)) {
       const name = NAMES[victim];
       await still(Realm.play(reply, false));
-      return { text: `That loses ${name.startsWith("Nyx") ? name : `your ${name}`}. Before you move, ask: <b>what can they take?</b>`, back: 2 };
+      return { text: `That loses ${/^(Nyx|Hexa)/.test(name) ? name : `your ${name}`}. Before you move, ask: <b>what can they take?</b>`, back: 2 };
     }
     if (took && Tactics.VALUE.n <= took) return { text: "You won something, but there's an even better move.", back: 1 };
     return { text: slip(), back: 1 };

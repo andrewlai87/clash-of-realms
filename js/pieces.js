@@ -12,13 +12,45 @@
 const Pieces = (() => {
 
   const TITLES = { p: "Footman", n: "Knight", b: "Battlemage", r: "Tower Golem", q: "Sorceress-Queen", k: "High King" };
-  // the 3D game's characters: creature first, then the real chess name, so both get learned
-  const NAMES = {
-    wp: "Halberdier (Pawn)", wn: "Phoenix (Knight)", wb: "Archmage (Bishop)", wr: "Treant (Rook)", wq: "Seraph (Queen)", wk: "High King",
-    bp: "Legionnaire (Pawn)", bn: "Wyvern (Knight)", bb: "Pyromancer (Bishop)", br: "Golem (Rook)", bq: "Nyx (Queen)", bk: "Vampire Lord (King)",
+  // The 3D game's characters come in two sets: creatures of myth, and robots. Each has the
+  // character first, then the real chess name, so both get learned.
+  const SETS = {
+    myth: {
+      wp: "Halberdier (Pawn)", wn: "Phoenix (Knight)", wb: "Archmage (Bishop)", wr: "Treant (Rook)", wq: "Seraph (Queen)", wk: "High King",
+      bp: "Legionnaire (Pawn)", bn: "Wyvern (Knight)", bb: "Pyromancer (Bishop)", br: "Golem (Rook)", bq: "Nyx (Queen)", bk: "Vampire Lord (King)",
+    },
+    robots: {
+      wp: "Rover (Pawn)", wn: "Jetsteed (Knight)", wb: "Orbiter (Bishop)", wr: "Titan (Rook)", wq: "Valkyrie (Queen)", wk: "Golden King",
+      bp: "Zapper (Pawn)", bn: "Warhorse (Knight)", bb: "Hornet (Bishop)", br: "Juggernaut (Rook)", bq: "Hexa (Queen)", bk: "Overlord (King)",
+    },
   };
+  const NAMES = { ...SETS.myth };           // always those of the set in use: `use` changes them where they are
+  // The stories in the quests are told about the creatures. With the robots on the board they
+  // are told about them instead: first what the creatures do, then who they are.
+  const RETOLD = [
+    ["draw her flaming sword", "fire her laser"], ["lowers her flaming sword", "lowers her laser"], ["sheathes her sword", "powers down her laser"],
+    ["hiding my sword", "blocking my laser"], ["My sword is still hidden", "My laser is still blocked"], ["Drawing the Blade", "Firing the Laser"], ["The Hidden Blade", "The Hidden Laser"],
+    ["My wings can carry", "My jets can carry"], ["Trials of the Blade", "Trials of the Laser"], ["can hide a blade too", "can hide a laser too"], ["swallows anything", "tramples anything"], ["Phoenix embers", "Engine sparks"], ["Seraph feathers", "Silver feathers"],
+    ["Six shields of fire", "Six shields, one for each of my swarm"], ["The fire still burns", "The swarm still buzzes"], ["Halberdier (Pawn) salutes you", "Rover (Pawn) beeps at you happily"],
+    ["I started as a foot soldier too, general. Now a whole legion marches behind me", "I was a little pawn fresh from the factory too, general. Now a whole legion rolls behind me"], ["The legion marches on", "The legion rolls on"], ["The Long March", "The Long Drive"],
+    ["Archmage of Light", "Orbiter of Light"],
+    ["Sun Phoenix", "Swift Jetsteed"], ["Nyx, Queen of Night", "Hexa, the Red Cyborg"], ["Magma Golem", "Mighty Juggernaut"],
+    ["Vampire Lord", "Overlord"], ["High King", "Golden King"], ["Halberdier", "Rover"], ["Phoenix", "Jetsteed"], ["Archmage", "Orbiter"], ["Treant", "Titan"], ["Seraph", "Valkyrie"],
+    ["Legionnaire", "Zapper"], ["Wyvern", "Warhorse"], ["Pyromancer", "Hornet"], ["Golem", "Juggernaut"], ["Nyx", "Hexa"],
+  ];
+  const KEY = "cor-army-v1", listeners = [];
+  let set = "myth";
+  const say = text => (set === "myth" ? text : RETOLD.reduce((t, [was, now]) => t.split(was).join(now), text));
+  function use(which, remember = true) {
+    set = SETS[which] ? which : "myth";
+    Object.assign(NAMES, SETS[set]);
+    if (remember) try { localStorage.setItem(KEY, set); } catch (e) {}
+    for (const f of listeners) f(set);
+  }
+  try { use(localStorage.getItem(KEY), false); } catch (e) {}
   // ready-made pictures of the 3D figures (made by tools/portraits/make.js)
-  const portrait = (type, color) => `assets/portraits/${color}${type}-${/wb/.test(color + type) ? 3 : /bq|bk|bb|wq|wn/.test(color + type) ? 2 : 1}.jpg`;
+  const portrait = (type, color, from = set) => (from === "robots" ? `assets/portraits/robots/${color}${type}-${/[pbrk]/.test(type) ? 2 : 1}.jpg`
+    : `assets/portraits/${color}${type}-${/wb/.test(color + type) ? 3 : /bq|bk|bb|wq|wn/.test(color + type) ? 2 : 1}.jpg`);
 
   const FACTIONS = { w: "Ivory Order", b: "Obsidian Legion" };
 
@@ -272,5 +304,5 @@ const Pieces = (() => {
       `</g></svg>`;
   }
 
-  return { svg, portrait, TITLES, NAMES, FACTIONS, palette };
+  return { svg, portrait, TITLES, NAMES, FACTIONS, palette, use, say, get set() { return set; }, onChange: f => { listeners.push(f); } };
 })();

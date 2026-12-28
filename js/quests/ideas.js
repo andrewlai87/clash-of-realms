@@ -20,9 +20,9 @@
 const Ideas = (() => {
 
   const NAMES = Pieces.NAMES;
-  const the = name => (name.startsWith("Nyx") ? name : "the " + name);       // Nyx is a name, not a kind of creature
+  const the = name => (/^(Nyx|Hexa)/.test(name) ? name : "the " + name);       // Nyx is a name, not a kind of creature
   const The = name => { const t = the(name); return t[0].toUpperCase() + t.slice(1); };
-  const aNew = name => (name.startsWith("Nyx") ? name : "a " + name);
+  const aNew = name => (/^(Nyx|Hexa)/.test(name) ? name : (/^[AEIOU]/.test(name) ? "an " : "a ") + name);
   const at = (g, sq) => NAMES[g.board[sq]];
   const lastTo = g => g.history[g.history.length - 1].move.to;
   const GENERAL = "That lets the chance slip away. Check every capture and every check.";

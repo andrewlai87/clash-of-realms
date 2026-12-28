@@ -15,7 +15,7 @@
   <link rel="icon" href="assets/icons/icon-192.png">
   <script>
     // first visit: the faces on the welcome screen go to the front of the queue
-    if (!localStorage.getItem("cor-game-v1")) for (const c of "wb") for (const p of "pnbrqk") {
+    if (!localStorage.getItem("cor-game-v1") && !localStorage.getItem("cor-army-v1")) for (const c of "wb") for (const p of "pnbrqk") {
       const i = new Image();
       i.fetchPriority = "high";
       i.src = `assets/portraits/${c}${p}-${/wb/.test(c + p) ? 3 : /bq|bk|bb|wq|wn/.test(c + p) ? 2 : 1}.jpg`;
@@ -66,9 +66,11 @@
         <button class="btn btn-ghost" id="btn-view">◎ Reset the view</button>
         <button class="btn btn-ghost" id="btn-whos">♞ Who's who?</button>
       </div>
+      <div class="army-row" id="army-row" role="radiogroup" aria-label="Which pieces?"></div>
+      <p class="army-note" id="army-note" role="status" hidden></p>
       <div class="toggle-row">
         <label><input type="checkbox" id="toggle-battles" checked> <span>Battle scenes<small>Watch the pieces fight</small></span></label>
-        <label><input type="checkbox" id="toggle-sound" checked> <span>Sound<small>Swords, spells and dragons</small></span></label>
+        <label><input type="checkbox" id="toggle-sound" checked> <span>Sound<small id="sound-note">Swords, spells and dragons</small></span></label>
         <label><input type="checkbox" id="toggle-gfx" checked> <span>Rich graphics<small>Turn off if it feels slow</small></span></label>
       </div>
       <div class="parents-row"><button class="btn btn-ghost" id="btn-parents">🔒 For parents</button><span id="time-left"></span></div>
@@ -115,6 +117,7 @@
   <script src="js3d/gfx3d.js"></script>
   <script src="js3d/scenery3d.js"></script>
   <script src="js3d/hair3d.js"></script>
+  <script src="js3d/robots3d.js"></script>
   <script src="js3d/pieces3d.js"></script>
   <script src="js3d/tune3d.js"></script>
   <script src="js3d/board3d.js"></script>
@@ -125,6 +128,8 @@
   <script src="js3d/quake3d.js"></script>
   <script src="js3d/starlight3d.js"></script>
   <script src="js3d/pyre3d.js"></script>
+  <script src="js3d/robofx3d.js"></script>
+  <script src="js3d/robobattle3d.js"></script>
   <script src="js3d/battle3d.js"></script>
   <script src="js3d/questfx3d.js"></script>
   <script src="js3d/app3d.js"></script>

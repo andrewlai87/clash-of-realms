@@ -6,7 +6,7 @@
  * cache-first for the big immutable assets (models, vendor libs, icons).
  * Bump VERSION with each release of the code.
  */
-const VERSION = "cor-v30";
+const VERSION = "cor-v31";
 
 const CODE = [
   ".",
@@ -44,6 +44,7 @@ const CODE = [
   "js3d/gfx3d.js",
   "js3d/scenery3d.js",
   "js3d/hair3d.js",
+  "js3d/robots3d.js",
   "js3d/pieces3d.js",
   "js3d/tune3d.js", "js3d/board3d.js",
   "js3d/dragonfire3d.js",
@@ -53,6 +54,8 @@ const CODE = [
   "js3d/quake3d.js",
   "js3d/starlight3d.js",
   "js3d/pyre3d.js",
+  "js3d/robofx3d.js",
+  "js3d/robobattle3d.js",
   "js3d/battle3d.js",
   "js3d/questfx3d.js",
   "js3d/app3d.js",
@@ -104,8 +107,13 @@ const ASSETS = [
   "assets/models/mx/anim_victory.glb",
   "assets/models/mx/anim_cast.glb",
   "assets/models/mx/anim_jump.glb",
+  ...[..."wb"].flatMap(c => [..."pnbrqk"].map(t => `assets/portraits/robots/${c}${t}-${/[pbrk]/.test(t) ? 2 : 1}.jpg`)),
   "assets/stockfish/stockfish-19-lite-single.js", "assets/stockfish/stockfish-19-lite-single.wasm",
 ];
+
+// The robots: only fetched if somebody chooses them, but kept once they are here.
+const KINDS = [..."wb"].flatMap(c => [..."pnbrqk"].map(t => c + t));
+const WANTED = KINDS.map(k => `assets/models/robots/${k}${/[pbrk]$/.test(k) ? "-2" : ""}.glb`);
 
 // Models, pictures and libraries live in their own store, which updates to the
 // game leave alone: nobody downloads the armies twice. To change one of these
@@ -136,7 +144,7 @@ self.addEventListener("activate", e => {
 
 // let go of models and pictures that have since been replaced
 async function tidy() {
-  const store = await caches.open(STORE), keep = new Set(ASSETS.map(u => new URL(u, self.registration.scope).href));
+  const store = await caches.open(STORE), keep = new Set([...ASSETS, ...WANTED].map(u => new URL(u, self.registration.scope).href));
   for (const r of await store.keys()) if (!keep.has(r.url)) await store.delete(r);
 }
 

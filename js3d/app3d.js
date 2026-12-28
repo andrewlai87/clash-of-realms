@@ -172,7 +172,7 @@
       const host = c === "w" ? capturedW : capturedB;
       fallen[c].sort((a, b) => order[a[1]] - order[b[1]]);
       host.innerHTML = fallen[c].length
-        ? fallen[c].map(p => Pieces.svg(p[1], p[0])).join("")
+        ? fallen[c].map(p => (Pieces.set === "robots" ? `<img class="fallen-face" src="${Pieces.portrait(p[1], p[0])}" alt="">` : Pieces.svg(p[1], p[0]))).join("")
         : `<span class="none">none yet</span>`;
     }
   }
@@ -542,6 +542,45 @@
 
   const portrait = (type, color) => `<img src="${Pieces.portrait(type, color)}" alt="">`;
 
+  // ---------- which pieces: creatures of myth, or robots ----------
+
+  const SETS = [["myth", "wn", "Mythical Creatures", "Dragons, wizards and spells"], ["robots", "wq", "Robots", "Lasers, jets and steel"]];
+  const setCard = ([id, face, label, about], name) => `
+      <label class="card"><input type="radio" name="${name}" value="${id}"${id === (mustering || Pieces.set) ? " checked" : ""}>
+        <img src="${Pieces.portrait(face[1], face[0], id)}" alt=""><span><strong>${label}</strong><small>${about}</small></span></label>`;
+  let mustering = null;              // the set that is on its way, if any
+
+  function showSets(note = "") {
+    $("army-row").innerHTML = SETS.map(s => setCard(s, "army")).join("");
+    $("army-note").textContent = note;
+    $("army-note").hidden = !note;
+    $("sound-note").textContent = Pieces.set === "robots" ? "Lasers, engines and steel" : "Swords, spells and dragons";
+  }
+
+  // The new figures take the field when all of them are here; until then the old ones stay.
+  // Nothing about the game changes, so it can be done at any time.
+  async function chooseSet(which) {
+    if (which === (mustering || Pieces.set)) return;
+    mustering = which === Pieces.set ? null : which;
+    if (!mustering) return showSets();
+    const say = text => { if (mustering === which) { $("army-note").textContent = text; $("army-note").hidden = false; if (!state.over && !quest.on && game.turn && !state.busy) statusMsg.textContent = text; } };
+    const who = which === "robots" ? "The robots" : "The creatures";
+    say(`${who} are on their way…`);
+    const ok = await Pieces3D.load(null, share => { if (share < 1) say(`${who} are on their way… ${Math.floor(share * 100)}%`); }, which);
+    if (mustering !== which) return;                                 // he has changed his mind
+    if (!ok) { mustering = null; showSets("They couldn't get here. Check the internet and try again."); refreshStatus("The new pieces couldn't get here. Check the internet and try again."); return; }
+    while (state.busy) await new Promise(r => setTimeout(r, 120));     // not in the middle of a move
+    if (mustering !== which) return;
+    mustering = null;
+    Pieces.use(which);
+    Pieces3D.use(which);
+    Board3D.fullSync(game);
+    refreshMarkers();
+    renderCaptured();
+    refreshStatus(`${who} are ready for battle!`);
+    showSets(`${who} are here!`);
+  }
+
   function closeSetup() { const s = $("setup-overlay"); if (s) s.remove(); }
 
   const card = (name, chosen) => ([value, face, label, about]) => `
@@ -555,6 +594,7 @@
   function openSetup() {
     closeMenu();
     closeSetup();
+    const own = quest.on ? { made: quest.saved.g.history.length, over: quest.saved.over } : { made: game.history.length, over: state.over };      // his own game may be waiting under the analysis board
     const overlay = document.createElement("div");
     overlay.className = "modal-overlay";
     overlay.id = "setup-overlay";
@@ -566,18 +606,22 @@
       ].map(card("mode", state.mode)).join("")}</div></fieldset>
       <fieldset class="versus-computer">${strengths(state.aiLevel)}</fieldset>
       <fieldset class="versus-computer">${armies(state.playerColor, "w")}</fieldset>
+      <fieldset><legend>Which pieces?</legend><div class="cards">${SETS.map(s => setCard(s, "set")).join("")}</div></fieldset>
       <p class="versus-friend">The Ivory Order (White) moves first.</p>
-      ${game.history.length && !state.over ? "<p>This ends the game you're playing now.</p>" : ""}
+      ${own.made && !own.over ? `<p>This ends the game you${quest.on ? " were playing before" : "'re playing now"}.</p>` : ""}
       <button class="btn">⚔ Start</button></form>`;
     const form = overlay.firstChild;
     const show = () => form.classList.toggle("friend", form.elements.mode.value === "2p");
     form.addEventListener("change", show);
     show();
-    form.addEventListener("submit", e => {
+    form.addEventListener("submit", async e => {
       e.preventDefault();
       Object.assign(state, { mode: form.elements.mode.value, aiLevel: form.elements.level.value, playerColor: form.elements.color.value });
+      const which = form.elements.set.value;
       closeSetup();
+      await Analysis.leave();            // if he was at the analysis board
       newGame();
+      chooseSet(which);
     });
     overlay.addEventListener("click", e => { if (e.target === overlay || e.target.closest(".q-close")) closeSetup(); });
     document.body.appendChild(overlay);
@@ -798,6 +842,9 @@
   // pieces take their squares as they arrive; play starts when all are here
   setTimeout(Sound.prepare, 0);        // while the armies download
   let shown = 0;
+  Pieces3D.use(Pieces.set);
+  showSets();
+  $("army-row").addEventListener("change", e => { if (assembled) chooseSet(e.target.value); else showSets("Wait a moment. Your armies are still arriving."); });
   Pieces3D.load(() => Board3D.syncTo(game), share => {
     const now = Math.floor(share * 100);
     if (now === shown) return;

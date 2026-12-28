@@ -373,3 +373,18 @@ const LANDS = [
   { id: "defense", name: "Defense", what: "See danger coming" },
   { id: "endgame", name: "Endgame", what: "Turn a good game into a win" },
 ];
+
+// The stories follow the pieces on the board (see Pieces.say).
+{
+  const told = [];                 // every line that names somebody: [where it is, its key, as it was written]
+  const read = o => {
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === "string") { if (k !== "fen" && k !== "id" && k !== "play" && / |[A-Z][a-z]{2}/.test(v)) told.push([o, k, v]); }
+      else if (v && typeof v === "object" && k !== "puzzles") read(v);
+    }
+  };
+  read(REALMS);
+  const retell = () => { for (const [o, k, v] of told) o[k] = Pieces.say(v); };
+  Pieces.onChange(retell);
+  if (Pieces.set !== "myth") retell();
+}

@@ -43,7 +43,7 @@ const Tween = (() => {
 
   function update(now) {
     for (const e of active) {
-      let t = (now - e.start) / e.duration;
+      let t = Math.max(0, (now - e.start) / e.duration);       // (a frame's clock can be a little behind)
       if (t >= 1) t = 1;
       const v = e.ease(t);
       for (const k in e.target) e.obj[k] = e.from[k] + (e.target[k] - e.from[k]) * v;

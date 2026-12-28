@@ -344,50 +344,62 @@ const Pieces3D = (() => {
   // roughly how big each one is (MB, unpacked), so the progress bar moves at an even pace;
   // the clips are all small
   const SIZE = { castleguard: 1.01, props: 0.13, phoenix: 1.21, ganfaul: 0.76, treeman: 1.99, maria: 1.55, wings: 2.33, paladin: 1.10, wyvern: 4.84, shadowmage: 2.07, golem: 4.62, nyx: 0.84, vampire: 1.42 };
-  const arrived = new Set();
-  const ready = (type, color) => arrived.has(color + type);
+  // the robots (robots3d.js), who are only sent for when they're wanted: "robots/" is their own folder
+  const ROBOTS = Object.fromEntries([..."wb"].flatMap(c => [..."pnbrqk"].map(t => [c + t, ["robots/" + c + t, ...(t === "q" ? ["clips"] : [])]])));
+  const ROBOT_SIZE = { p: 0.84, n: 0.92, b: 0.64, r: 1.27, q: 1.5, k: 1.5 };
+  for (const k of ["wp", "bp", "wb", "bb", "wr", "br", "wk", "bk"]) FILE["robots/" + k] = `robots/${k}-2`;
+  for (const [kind, [file]] of Object.entries(ROBOTS)) SIZE[file] = ROBOT_SIZE[kind[1]];
+  const SETS = { myth: NEEDS, robots: ROBOTS };
+  let set = "myth";
+  const arrived = { myth: new Set(), robots: new Set() }, jobs = {}, held = {};       // held: files that are here
+  const ready = (type, color) => arrived[set].has(color + type);
 
-  // Calls onArrival(done, total) each time another kind of piece can be built, and
-  // onProgress(share) as the downloads come in, from 0 to 1.
+  // Which figures to use from now on: "myth" or "robots". Load them next.
+  function use(which) { set = SETS[which] ? which : "myth"; }
+
+  // Fetches a set (the one in use, unless told otherwise). Calls onArrival(done, total) each time another kind of piece can
+  // be built, and onProgress(share) as the downloads come in, from 0 to 1.
   // Resolves when all have; false if any file never came (that piece is then
   // built from simple shapes).
-  function load(onArrival, onProgress) {
-    const kinds = Object.entries(NEEDS);
-    let allThere = !!THREE.GLTFLoader;
-    if (!allThere) { for (const [kind] of kinds) arrived.add(kind); return Promise.resolve(false); }
+  function load(onArrival, onProgress, mine = set) {
+    const  kinds = Object.entries(SETS[mine]), here = arrived[mine];
+    if (!THREE.GLTFLoader) { for (const [kind] of kinds) here.add(kind); return Promise.resolve(false); }
     const loader = new THREE.GLTFLoader();
     const weight = f => SIZE[f] || 0.1, share = {};
-    for (const f of [...kinds.flatMap(([, files]) => files).filter(f => f !== "clips"), ...Object.values(MX_ANIMS)]) share[f] = 0;
+    for (const f of [...new Set(kinds.flatMap(([, files]) => files))]) if (f !== "clips") share[f] = held[f] ? 1 : 0;
+    for (const f of Object.values(MX_ANIMS)) share[f] = held[f] ? 1 : 0;
     const whole = Object.keys(share).reduce((sum, f) => sum + weight(f), 0);
     const got = (file, k) => {
+      if (!(file in share)) return;
       share[file] = Math.max(share[file], k);          // a second try never takes the bar backwards
       if (onProgress) onProgress(Object.keys(share).reduce((sum, f) => sum + weight(f) * share[f], 0) / whole);
     };
     // (the last tenth of each is for unpacking it)
     const coming = file => e => got(file, Math.min(0.9, 0.9 * e.loaded / (weight(file) * 1e6)));
-    const fetchModel = (file, use, tries = 2) => new Promise((res, rej) => loader.load(DIR + (FILE[file] || file) + ".glb", res, coming(file), rej)).then(use).catch(err => {
+    const where = file => (file.startsWith("robots/") ? "assets/models/" : DIR) + (FILE[file] || file) + ".glb";
+    const fetchModel = (file, use, tries = 2) => new Promise((res, rej) => loader.load(where(file), res, coming(file), rej)).then(use).then(() => { held[file] = true; }).catch(err => {
       if (tries > 1) return fetchModel(file, use, tries - 1);
       console.warn("model load failed:", file, err);
-      allThere = false;
+      delete jobs[file];                               // so it can be asked for again
     }).then(() => got(file, 1));
     const special = {
       wyvern: g => { mountSrc = g; }, phoenix: g => { phxSrc = g; }, props: g => { armsSrc = g; }, shadowmage: g => { mageSrc = g; },
       ganfaul: g => { MX.ganfaul = g; openMage(g); }, vampire: g => { MX.vampire = g; openRobe(g); }, maria: g => { MX.maria = g; openGown(g); },
       wings: g => { prepWings(g); }, nyx: g => { nyxSrc = g; openNyx(g); }, treeman: g => { heavySrc.w = g; }, golem: g => { heavySrc.b = g; },
     };
-    const jobs = {
-      clips: Promise.all(Object.entries(MX_ANIMS).map(([name, file]) => fetchModel(file, g => {
-        const clip = g.animations[0], hips = g.scene.getObjectByName(HIPS);
-        if (!clip) return;
-        clip.name = name;
-        MX_SRC[name] = { clip, rest: hips ? hips.position.toArray() : [0, 1, 0] };
-      }))),
-    };
-    for (const [, files] of kinds) for (const f of files) if (!jobs[f]) jobs[f] = fetchModel(f, special[f] || (g => { MX[f] = g; }));
+    if (!jobs.clips) jobs.clips = Promise.all(Object.entries(MX_ANIMS).map(([name, file]) => fetchModel(file, g => {
+      const clip = g.animations[0], hips = g.scene.getObjectByName(HIPS);
+      if (!clip) return;
+      clip.name = name;
+      MX_SRC[name] = { clip, rest: hips ? hips.position.toArray() : [0, 1, 0] };
+    })));
+    for (const [, files] of kinds) for (const f of files) {
+      if (!jobs[f]) jobs[f] = fetchModel(f, f.startsWith("robots/") ? g => { Robots3D.src[f.slice(7)] = g; } : special[f] || (g => { MX[f] = g; }));
+    }
     return Promise.all(kinds.map(([kind, files]) => Promise.all(files.map(f => jobs[f])).then(() => {
-      arrived.add(kind);
-      if (onArrival) onArrival(arrived.size, kinds.length);
-    }))).then(() => allThere);
+      here.add(kind);
+      if (onArrival && set === mine) onArrival(here.size, kinds.length);
+    }))).then(() => kinds.every(([, files]) => files.every(f => f === "clips" || held[f])));
   }
 
   // small gold crown built from primitives, attached to the head bone
@@ -873,11 +885,8 @@ const Pieces3D = (() => {
   // Kings rule by majesty, not might: a stepped dais, a royal cape, and an
   // omen that follows them (rising gold motes, or bats and a red mist).
   const DAIS = 0.1;           // height of its upper step
-  function makeKing(g, char, color, h) {
-    const dark = color === "b";
-    const RISE = DAIS;
-    g.userData.height = h + RISE;
-    // --- the dais ---
+  // two steps of stone, edged and studded with gold
+  function makeDais(g, dark) {
     const stone = new THREE.MeshStandardMaterial(dark
       ? { color: 0x17141c, roughness: 0.22, metalness: 0.35 } : { color: 0xb8ad95, roughness: 0.6, metalness: 0.05 });
     const trim = goldMat(dark ? 0x9a2f3c : 0xe2b23c);
@@ -890,6 +899,35 @@ const Pieces3D = (() => {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
       add(g, sph(0.018, 8), trim, Math.cos(a) * 0.449, 0.075, Math.sin(a) * 0.449);
     }
+    return trim;
+  }
+  // motes of light, drifting up around him
+  function makeMotes(g, hex) {
+    const motes = [];
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: softBlot(), color: new THREE.Color(hex).multiplyScalar(1.6), transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      m.scale.setScalar(0.045);
+      m.layers.set(1);
+      g.add(m);
+      motes.push({ m, a: i * 2.4, r: 0.18 + (i % 5) * 0.06, sp: 0.1 + (i % 4) * 0.03, off: i / 12 });
+    }
+    return s => {
+      for (const o of motes) {
+        const u = (s * o.sp + o.off) % 1;
+        o.m.position.set(Math.cos(o.a + s * 0.3) * o.r, 0.15 + u * 2.0, Math.sin(o.a + s * 0.3) * o.r);
+        o.m.material.opacity = Math.sin(Math.PI * u) * 0.9;
+      }
+    };
+  }
+
+  function makeKing(g, char, color, h) {
+    const dark = color === "b";
+    const RISE = DAIS;
+    g.userData.height = h + RISE;
+    const trim = makeDais(g, dark);
 
     // --- the cape: hangs from the shoulders, behind him (his back is +z) ---
     const neck = char.getObjectByName("mixamorigNeck");
@@ -960,14 +998,17 @@ const Pieces3D = (() => {
       const l = d.length();
       if (l < k.r && l > 1e-5) p.addScaledVector(d, (k.r - l) / l);
     };
-    let live = false, clock = 0;
+    let live = false, clock = 0, faceX = 0, faceZ = 0;
     const cloth = () => {
       const now = performance.now(), dt = Math.min(1 / 30, Math.max(1 / 240, (now - clock) / 1000));
       const jumped = now - clock > 400;
       clock = now;
       cape.updateMatrixWorld(true);
       // the top edge is sewn to the shoulders
-      let far = false;
+      // (turned right round in a single frame: hang afresh, or it catches on his chest)
+      const m = cape.matrixWorld.elements, size = Math.hypot(m[8], m[10]) || 1, fx = m[8] / size, fz = m[10] / size;
+      let far = fx * faceX + fz * faceZ < 0.5;
+      faceX = fx; faceZ = fz;
       for (let c = 0; c < COLS; c++) {
         d.copy(rest[c]).applyMatrix4(cape.matrixWorld);
         if (P[c].distanceTo(d) > 0.7) far = true;
@@ -1048,26 +1089,8 @@ const Pieces3D = (() => {
 
     // --- the omen ---
     const omen = [];
-    if (!dark) {
-      // gold motes drifting up around him
-      for (let i = 0; i < 12; i++) {
-        const m = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: softBlot(), color: new THREE.Color(0xffd98a).multiplyScalar(1.6), transparent: true,
-          blending: THREE.AdditiveBlending, depthWrite: false,
-        }));
-        m.scale.setScalar(0.045);
-        m.layers.set(1);
-        g.add(m);
-        omen.push({ m, a: i * 2.4, r: 0.18 + (i % 5) * 0.06, sp: 0.1 + (i % 4) * 0.03, off: i / 12 });
-      }
-      g.userData.omen = s => {
-        for (const o of omen) {
-          const u = (s * o.sp + o.off) % 1;
-          o.m.position.set(Math.cos(o.a + s * 0.3) * o.r, 0.15 + u * 2.0, Math.sin(o.a + s * 0.3) * o.r);
-          o.m.material.opacity = Math.sin(Math.PI * u) * 0.9;
-        }
-      };
-    } else {
+    if (!dark) g.userData.omen = makeMotes(g, 0xffd98a);
+    else {
       // bats wheeling overhead, and a red mist about his feet
       const wing = new THREE.Shape();
       wing.moveTo(0, 0.012); wing.lineTo(0.05, 0.03); wing.lineTo(0.1, 0.012);
@@ -2996,11 +3019,18 @@ const Pieces3D = (() => {
     return g;
   }
 
+  // what the robots borrow
+  const kit = {
+    rigUp, upAxis, addBase, STAND, DAIS, clips: char => Object.values(MX_SRC).map(c => retarget(c, char)),
+    dais: (g, color) => makeDais(g, color === "b"), motes: makeMotes,
+  };
+
   function assemble(type, color) {
+    if (set === "robots") return Robots3D.build(type, color, kit) || buildProcedural(type, color);
     const mount = buildPhoenix(type, color) || buildMount(type, color) || buildHeavy(type, color) || buildFireMage(type, color) || buildNyx(type, color);
     if (mount) return mount;
     return buildMixamo(type, color) || buildProcedural(type, color);
   }
 
-  return { build, palette, load, ready };
+  return { build, palette, load, ready, use, get set() { return set; } };
 })();

@@ -752,11 +752,11 @@ const Board3D = (() => {
   // A still picture of one character, for the quest screens.
   // Only for making the pictures in assets/portraits (see tools/portraits/make.js):
   // posing a figure takes far too long to do while somebody waits for a menu.
-  function portrait(type, color, size = 256, { back = 3, look = 0.55, ticks = 80 } = {}) {
+  function portrait(type, color, size = 256, { back = 3, look = 0.55, ticks = 80, turn = 0.45 } = {}) {
     const stage = new THREE.Scene();
     stage.environment = scene.environment;
     const g = Pieces3D.build(type, color);
-    g.rotation.y = Math.PI + 0.45;        // three-quarter view, facing us
+    g.rotation.y = Math.PI + turn;        // three-quarter view, facing us
     stage.add(g, new THREE.HemisphereLight(0xfff0d8, 0x3a2c50, 0.9));
     const key = new THREE.DirectionalLight(0xffe2b0, 1.9);
     key.position.set(2, 3, 4);
@@ -906,6 +906,22 @@ const Board3D = (() => {
     }).then(() => { g.userData.fly = null; g.rotation.y = yaw0; });
   }
 
+  // on treads: turn where it stands, drive there, and turn back
+  function rollTo(g, tx, tz, duration, yaw0, turn) {
+    const fx = g.position.x, fz = g.position.z, ease = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    const part = Math.abs(turn) > 0.05 ? 180 + Math.abs(turn) * 100 : 60, all = duration * 0.72 + part * 2, a = part / all;
+    Sound.treads(all / 1000);
+    return Tween.to({ t: 0 }, { t: 1 }, {
+      duration: all, easing: "linear",
+      onUpdate: u => {
+        const go = ease((u - a * 0.85) / (1 - a * 1.7));
+        g.position.x = fx + (tx - fx) * go;
+        g.position.z = fz + (tz - fz) * go;
+        g.rotation.y = yaw0 + turn * ease(u / a) * ease((1 - u) / a);
+      },
+    }).then(() => { g.rotation.y = yaw0; });
+  }
+
   // stride (or fly, or glide, or animation-clip walk) to a world position
   function walkToPos(g, tx, tz, duration = 420) {
     if (g.userData.teleport && Math.hypot(tx - g.position.x, tz - g.position.z) > 0.05) return magicTravel(g, tx, tz);
@@ -927,6 +943,8 @@ const Board3D = (() => {
       if (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
       if (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
     }
+    if (g.userData.pace) duration = Math.max(duration, g.userData.pace * distTiles);
+    if (g.userData.rolls && distTiles > 0.05) return rollTo(g, tx, tz, duration, yaw0, yawDelta);
     const s = { t: 0 };
     return Tween.to(s, { t: 1 }, {
       duration, easing: "inOut",

@@ -380,6 +380,124 @@ const Sound = (() => {
       sweep({ dur: 0.6, f0: 700, f1: 80, q: 0.5, vol: 0.55, attack: 0.004, type: "lowpass" });
       tone(64, 0.5, "sine", 0.34, 0, 30);
     },
+    // ---- the robots
+    // one breaks up: a bang, and parts that ring as they land
+    wreck() {
+      sweep({ dur: 0.45, f0: 1500, f1: 110, q: 0.5, vol: 0.5, attack: 0.002, type: "lowpass" });
+      tone(105, 0.4, "sine", 0.3, 0, 38);
+      sweep({ dur: 0.09, f0: 6000, f1: 2200, q: 0.7, vol: 0.32, attack: 0.001, type: "highpass" });
+      for (const t of [0.05, 0.34, 0.46, 0.58, 0.67, 0.82, 0.95, 1.16]) { ring(rnd(380, 1500), rnd(0.12, 0.3), rnd(0.02, 0.06), t + rnd(0, 0.05)); sweep({ dur: 0.05, f0: rnd(1800, 3600), f1: 900, q: 1, vol: rnd(0.05, 0.16), when: t, attack: 0.001 }); }
+      voice({ type: "square", f0: 620, f1: 70, dur: 0.85, vol: 0.035, when: 0.08, attack: 0.02, wobble: 40, rate: 13, cutoff: 1600 });       // its voice runs down
+    },
+    // one shuts down: its hum sinks and stops, with a few last sparks, and it falls
+    powerDown() {
+      voice({ type: "sawtooth", f0: 420, f1: 38, dur: 1.15, vol: 0.09, attack: 0.02, wobble: 10, rate: 17, cutoff: 1500 });
+      voice({ type: "sine", f0: 1250, f1: 90, dur: 1.0, vol: 0.06, attack: 0.02, wobble: 22, rate: 11 });
+      crackle(0.9, 0.035, 0.14);
+      sweep({ dur: 0.3, f0: 700, f1: 90, q: 0.6, vol: 0.34, when: 0.92, attack: 0.004, type: "lowpass" });
+      ring(410, 0.25, 0.04, 0.95);
+    },
+    // metal struck: a duller, heavier clash, and a spit of electricity
+    clank(heavy) {
+      sweep({ dur: 0.08, f0: 4200, f1: 1500, q: 0.6, vol: 0.42, attack: 0.001 });
+      ring(heavy ? rnd(210, 260) : rnd(420, 520), heavy ? 0.6 : 0.35, 0.10); ring(heavy ? rnd(540, 620) : rnd(980, 1200), 0.28, 0.045, 0.01);
+      sweep({ dur: 0.24, f0: 420, f1: 110, q: 0.7, vol: heavy ? 0.5 : 0.3, attack: 0.002, type: "lowpass" });
+      crackle(0.28, 0.03, 0.13);
+    },
+    servo(dur = 0.4) { voice({ type: "triangle", f0: 210, f1: 430, dur, vol: 0.05, attack: 0.04, wobble: 6, rate: 41, cutoff: 2200 }); sweep({ dur, f0: 1200, f1: 2100, q: 5, vol: 0.05, attack: 0.05 }); },
+    // the laser gathers: a hum that climbs until it sings
+    laserCharge(dur = 0.95) {
+      voice({ type: "sawtooth", f0: 70, f1: 210, dur: dur + 0.05, vol: 0.09, attack: dur * 0.7, wobble: 3, rate: 24, cutoff: 900 });
+      voice({ type: "sine", f0: 330, f1: 1980, dur: dur + 0.05, vol: 0.06, attack: dur * 0.8, wobble: 8, rate: 31, cutoff: 6000 });
+      sweep({ dur, f0: 900, f1: 7200, q: 2.4, vol: 0.09, attack: dur * 0.85 });
+    },
+    // and pours out: a hard crack, then a tearing buzz with metal hissing under it
+    laserFire(dur = 1.1) {
+      sweep({ dur: 0.12, f0: 8000, f1: 900, q: 0.5, vol: 0.5, attack: 0.001 });
+      tone(150, 0.4, "sine", 0.34, 0, 42);
+      voice({ type: "sawtooth", f0: 118, f1: 104, dur, vol: 0.17, attack: 0.012, wobble: 5, rate: 62, cutoff: 1700 });
+      voice({ type: "square", f0: 237, f1: 209, dur, vol: 0.045, attack: 0.012, wobble: 9, rate: 53, cutoff: 3200 });
+      voice({ type: "sine", f0: 1760, f1: 1480, dur, vol: 0.03, attack: 0.01, wobble: 50, rate: 29 });
+      sweep({ dur, f0: 3200, f1: 5600, f2: 2600, q: 0.8, vol: 0.13, attack: 0.03, hold: dur * 0.6 });
+      crackle(dur * 0.95, 0.04, 0.16);
+    },
+    // a blaster: a quick falling chirp
+    blaster(both) {
+      const f = rnd(0.94, 1.06) * (both ? 0.8 : 1);
+      voice({ type: "sawtooth", f0: 1900 * f, f1: 190 * f, dur: 0.15, vol: 0.13, attack: 0.002, cutoff: 5200 });
+      voice({ type: "square", f0: 950 * f, f1: 120 * f, dur: 0.17, vol: 0.06, attack: 0.002, cutoff: 3000 });
+      sweep({ dur: 0.07, f0: 6200, f1: 1600, q: 0.7, vol: both ? 0.3 : 0.18, attack: 0.001 });
+      if (both) tone(140, 0.22, "sine", 0.24, 0, 46);
+    },
+    // electricity let go: a harsh, broken buzz
+    zap(dur = 0.6, vol = 1) {
+      voice({ type: "sawtooth", f0: 118, f1: 96, dur, vol: 0.15 * vol, attack: 0.004, wobble: 34, rate: 47, cutoff: 3400 });
+      voice({ type: "square", f0: 58, f1: 61, dur, vol: 0.08 * vol, attack: 0.004, wobble: 12, rate: 31, cutoff: 5200 });
+      sweep({ dur: 0.05, f0: 7600, f1: 2400, q: 0.5, vol: 0.34 * vol, attack: 0.001 });
+      crackle(dur, 0.018, 0.22 * vol);
+    },
+    // small engines, close together
+    buzz(dur = 2) { for (const f of [196, 211, 233]) voice({ type: "sawtooth", f0: f, f1: f * 1.28, dur, vol: 0.022, attack: 0.25, wobble: 13, rate: 17 + f * 0.02, cutoff: 1500 }); },
+    // a target marked
+    mark() { for (const t of [0, 0.22, 0.38, 0.49, 0.57, 0.63]) tone(1480, 0.05, "sine", 0.075, t, 1480); },
+    // light falling from a great height
+    lance(dur = 0.3, last) {
+      voice({ type: "sine", f0: 3200, f1: 520, dur: 0.09, vol: 0.07, attack: 0.004 });
+      sweep({ dur: 0.14, f0: 7600, f1: 700, q: 0.5, vol: last ? 0.5 : 0.36, when: 0.06, attack: 0.001 });
+      tone(last ? 118 : 150, last ? 0.6 : 0.3, "sine", last ? 0.42 : 0.28, 0.06, 34);
+      voice({ type: "sawtooth", f0: 176, f1: 120, dur, vol: 0.10, when: 0.06, attack: 0.006, wobble: 6, rate: 58, cutoff: 2100 });
+      crackle(dur + 0.15, 0.03, 0.14);
+    },
+    // a jet lighting, and pushing
+    jet(dur = 0.6) {
+      sweep({ dur, f0: 260, f1: 900, f2: 300, q: 0.5, vol: 0.4, attack: 0.05, hold: dur * 0.4, type: "lowpass" });
+      sweep({ dur, f0: 1300, f1: 3800, f2: 1500, q: 0.8, vol: 0.13, attack: 0.06, hold: dur * 0.4 });
+    },
+    // treads: an engine that takes the strain, and links clattering over the wheels
+    treads(dur = 1) {
+      voice({ type: "sawtooth", f0: 46, f1: 62, dur, vol: 0.12, attack: 0.12, wobble: 7, rate: 19, cutoff: 420 });
+      sweep({ dur, f0: 160, f1: 260, f2: 140, q: 0.6, vol: 0.20, attack: 0.12, hold: dur * 0.6, type: "lowpass" });
+      for (let t = 0.05; t < dur - 0.08; t += 0.062) sweep({ dur: 0.03, f0: rnd(1500, 2300), f1: 800, q: 1.4, vol: rnd(0.02, 0.045), when: t, attack: 0.001 });
+    },
+    // the ground struck by a king: a blow felt more than heard, a wave rolling off, stones settling
+    shockwave() {
+      sweep({ dur: 0.10, f0: 3800, f1: 500, q: 0.5, vol: 0.42, attack: 0.001 });
+      tone(96, 0.95, "sine", 0.5, 0, 24);
+      sweep({ dur: 0.9, f0: 1500, f1: 70, q: 0.5, vol: 0.55, attack: 0.006, type: "lowpass" });
+      voice({ type: "sine", f0: 210, f1: 52, dur: 0.7, vol: 0.14, attack: 0.02, wobble: 16, rate: 21 });
+      crackle(0.9, 0.03, 0.13);
+    },
+    // and before it, strength gathering
+    gather(dur = 0.8) {
+      voice({ type: "sine", f0: 65, f1: 185, dur, vol: 0.20, attack: dur * 0.6, wobble: 4, rate: 15 });
+      voice({ type: "triangle", f0: 196, f1: 588, dur, vol: 0.05, attack: dur * 0.7, wobble: 5, rate: 23, cutoff: 2600 });
+      sweep({ dur, f0: 300, f1: 2400, q: 1.6, vol: 0.09, attack: dur * 0.85 });
+    },
+    // the end of a great attack: k is how great (a rook 1, a queen 1.6)
+    blast(k = 1) {
+      sweep({ dur: 0.09, f0: 6200, f1: 500, q: 0.5, vol: 0.40, attack: 0.001 });
+      tone(118, 0.6 + 0.4 * k, "sine", Math.min(0.55, 0.38 + 0.1 * k), 0, 22);
+      sweep({ dur: 0.55 + 0.45 * k, f0: 1700, f1: 60, q: 0.5, vol: Math.min(0.62, 0.42 + 0.12 * k), attack: 0.003, type: "lowpass" });
+      if (k > 1.3) { sweep({ dur: 0.9, f0: 900, f1: 50, q: 0.5, vol: 0.42, when: 0.13, attack: 0.004, type: "lowpass" }); tone(74, 1.0, "sine", 0.3, 0.13, 20); }
+      crackle(0.5 + 0.5 * k, 0.05, 0.12);
+    },
+    // falling out of the sky with everything alight
+    plunge(dur = 0.4) {
+      voice({ type: "sawtooth", f0: 620, f1: 120, dur, vol: 0.10, attack: 0.03, wobble: 18, rate: 33, cutoff: 1900 });
+      sweep({ dur, f0: 3400, f1: 420, q: 0.6, vol: 0.30, attack: dur * 0.6 });
+      sweep({ dur, f0: 420, f1: 130, q: 0.5, vol: 0.34, attack: dur * 0.5, type: "lowpass" });
+    },
+    // something catches, and burns harder and harder
+    ignite(dur = 0.6) {
+      sweep({ dur, f0: 240, f1: 1500, q: 0.5, vol: 0.36, attack: dur * 0.7, type: "lowpass" });
+      voice({ type: "sawtooth", f0: 62, f1: 168, dur, vol: 0.10, attack: dur * 0.7, wobble: 14, rate: 37, cutoff: 1200 });
+      crackle(dur, 0.05, 0.13);
+    },
+    cannon() {
+      sweep({ dur: 0.07, f0: 5200, f1: 900, q: 0.5, vol: 0.42, attack: 0.001 });
+      sweep({ dur: 0.42, f0: 1100, f1: 80, q: 0.5, vol: 0.55, attack: 0.002, type: "lowpass" });
+      tone(128, 0.34, "sine", 0.38, 0, 34);
+    },
     wingbeat() { sweep({ dur: 0.3, f0: 180, f1: 520, f2: 150, q: 0.9, vol: 0.2, attack: 0.1, type: "lowpass" }); },
     death()   { tone(300, 0.35, "sawtooth", 0.08, 0, 90); noise(0.2, 600, 0.1, 0.05); },
     check()   { tone(523, 0.12, "square", 0.08); tone(494, 0.2, "square", 0.08, 0.12); },

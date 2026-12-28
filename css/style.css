@@ -310,7 +310,8 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 .questing .own-game { display: none; }
 .menu-row .btn-ghost { padding: 8px 6px; }
 .questing #btn-view { grid-column: span 2; }
-.analyzing #btn-flip { display: block; }
+.analyzing #btn-flip, .analyzing #btn-new { display: block; }
+.analyzing #btn-new { grid-column: 1 / -1; }
 .analyzing #btn-view { grid-column: auto; }
 
 .toggle-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; text-align: left; font-size: 17px; color: #e6dcf5; }
@@ -795,12 +796,12 @@ body:not(.ready) .pad { opacity: 0.35; pointer-events: none; }
 
 .brilliant { --tone: #4fdcd2; }
 .great { --tone: #2f62e0; --tone-word: #8fb4ff; --tone-sign: #fff; }      /* the blue is too dark for words on the panel */
-.tricky { --tone: #f3efe6; }
+.tricky { --tone: #9655ff; --tone-word: #c6a2ff; --tone-sign: #fff; }
 .best { --tone: #52cf6b; }
 .good { --tone: #b9e2b6; }
 .only { --tone: #b9b4c6; }
 .miss { --tone: #f09ad8; }
-.missedwin { --tone: #b983ff; }
+.missedwin { --tone: #e8489c; --tone-word: #ff8cc6; --tone-sign: #fff; }
 .okay { --tone: #ffd84d; }
 .mistake { --tone: #ffa45c; }
 .blunder { --tone: #ff6f66; }
@@ -1073,3 +1074,10 @@ i.battles { background: #8d7be0; }
 @media (prefers-reduced-motion: reduce) {
   #quest-splash.show { animation-timing-function: step-end; }
 }
+
+/* which pieces: creatures or robots */
+.army-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 6px; }
+.army-row .card strong { display: block; }
+.modal p.army-note { margin: 4px 0 8px; font-style: normal; font-size: 16px; color: #ffe2a0; }
+.fallen-face { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #6a5890; }
+@media (max-width: 700px) { .army-row .card { flex-direction: column; text-align: center; gap: 4px; padding: 8px 6px; } }

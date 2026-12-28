@@ -632,7 +632,9 @@ const Battle3D = (() => {
 
   // Burnt black: the figure darkens and chars while embers smoulder in the cracks.
   function charred(def, ms, sootHex = 0x0b0807, coalHex = 0x8a1c02, blaze = 0) {
+    if (def.userData.robot && def.userData.type === "q") return;       // (never somebody with a face)
     const skins = new Set();
+    def.userData.struck = true;               // (a robot's lights are no longer its own)
     def.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.color && m.emissive) skins.add(m); });
     const was = [...skins].map(m => ({ m, color: m.color.clone(), emissive: m.emissive.clone(), k: m.emissiveIntensity, rough: m.roughness }));
     const soot = new THREE.Color(sootHex), coal = new THREE.Color(coalHex), s = { t: 0 };
@@ -996,6 +998,12 @@ const Battle3D = (() => {
     ]);
   }
 
+  // what the robots' fights (robobattle3d.js) borrow from here
+  const lent = {
+    tw, pause, clip, hitPoint: d => hitPoint(d), charred,
+    breakUp: (d, opts) => (skipped ? (d.visible = false, Promise.resolve()) : RoboFX3D.breakUp(d, opts)),
+    get skipped() { return skipped; },
+  };
   const SPELL_FN = { lightning: lightningSpell, void: voidSpell, fireball: fireballSpell, blade: bladeSpell };
 
   // ---- the treant's attack: roots burst from the earth and drag its prey under ----
@@ -1239,6 +1247,7 @@ const Battle3D = (() => {
   async function death(def) {
     if (def.userData.ending) return def.userData.ending();
     if (def.userData.ashDeath) return ashDeath(def);
+    if (def.userData.robot) return lent.breakUp(def, { dir: def.userData.blow });
     Sound.death();
     if (def.userData.skinned && def.userData.actions.Death_A) {
       await clip(def, "Death_A");
@@ -1281,6 +1290,7 @@ const Battle3D = (() => {
     banner.hidden = false;
 
     Board3D.onSkip(skip);
+    const robot = !!atk.userData.robot;
 
     const A = atk.position.clone();
     const D = def.position.clone();
@@ -1288,9 +1298,10 @@ const Battle3D = (() => {
 
     // how close the attacker gets: sword's reach, or casting range
     const type = attackerPiece[1];
-    const spell = (type === "b" || type === "q") ? SPELLS[attackerPiece] : null;
+    def.userData.blow = dir;
+    const spell = !robot && (type === "b" || type === "q") ? SPELLS[attackerPiece] : null;
     const flyer = !!atk.userData.flyer;
-    const reach = spell ? SPELL_REACH[spell] : flyer ? 1.25 : type === "r" ? (atk.userData.slam ? 1.0 : 1.35) : 0.95;
+    const reach = robot ? RoboBattle3D.reach(type, attackerPiece[0]) : spell ? SPELL_REACH[spell] : flyer ? 1.25 : type === "r" ? (atk.userData.slam ? 1.0 : 1.35) : 0.95;
     const gap = Math.hypot(D.x - A.x, D.z - A.z);
     const stop = (flyer || gap - reach > 0.35) ? D.clone().sub(dir.clone().multiplyScalar(reach)) : A.clone();
     const fightGap = Math.hypot(D.x - stop.x, D.z - stop.z);
@@ -1300,7 +1311,7 @@ const Battle3D = (() => {
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
     if (perp.dot(Board3D.camera.position.clone().sub(mid)) < 0) perp.negate();
     // (stand further back, and look higher, for a phoenix's dive, a queen with her wings up, or a rook's great swing)
-    const grand = atk.userData.fireDive ? [0.9, 0.95] : spell === "fireball" ? [0.45, 0.78] : spell === "void" || spell === "blade" ? [0.3 + (2.6 - fightGap) * 0.65, 0.78] : type === "r" ? [0.75, 0.75] : [0, 0.55];
+    const grand = robot ? RoboBattle3D.view(type) : atk.userData.fireDive ? [0.9, 0.95] : spell === "fireball" ? [0.45, 0.78] : spell === "void" || spell === "blade" ? [0.3 + (2.6 - fightGap) * 0.65, 0.78] : type === "r" ? [0.75, 0.75] : [0, 0.55];
     const camPos = perp.multiplyScalar(3.2 + fightGap * 0.65 + grand[0]).setY(1.9).multiplyScalar(Board3D.shotScale()).add(mid);
     const camRestore = Board3D.cinematicRestore;
     // clear the shot: hide bystanders standing between the camera and the fight
@@ -1357,7 +1368,8 @@ const Battle3D = (() => {
     await pause(240);
 
     const glowColor = Pieces3D.palette(attackerPiece[0]).glow;
-    if (spell) await SPELL_FN[spell](atk, def, dir, SPELL_COLOR[spell]);
+    if (robot) await RoboBattle3D.strike(atk, def, dir, lent);
+    else if (spell) await SPELL_FN[spell](atk, def, dir, SPELL_COLOR[spell]);
     else if (flyer && atk.userData.breath) await breathStrike(atk, def, dir);
     else if (atk.userData.fireDive) await sunDive(atk, def, dir);
     else if (flyer) await swoopStrike(atk, def, dir, glowColor);
